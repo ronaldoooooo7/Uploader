@@ -1,0 +1,68 @@
+# Weak dev machine — local environment
+
+Machine: Windows Server 2022, 4 vCPU, 7.8 GB RAM. Disk C: had ~13 GB free on 2026-11-07.
+Rules: R6 (no Elasticsearch/MinIO here, minimal PostgreSQL), D21 (least resources wins).
+
+## Installed tools (2026-11-07)
+
+| Tool | Version | Location | Source |
+|------|---------|----------|--------|
+| Git | 2.55.0 | system | already installed |
+| Python | 3.14.10 | `C:\Program Files\Python314` | already installed |
+| PostgreSQL | 16.15 (server + client tools only) | `C:\Users\moris110\tools\pgsql-16.15` | `get.enterprisedb.com/postgresql/postgresql-16.15-1-windows-x64-binaries.zip` (pgAdmin, StackBuilder, docs and headers not extracted) |
+| Node.js | 22.23.4 LTS (npm 10.9.9) | `C:\Users\moris110\tools\node-v22.23.4-win-x64` | `nodejs.org/dist/v22.23.4/node-v22.23.4-win-x64.zip` (SHA-256 checked) |
+
+Not installed on purpose: Docker, MinIO, Elasticsearch (R6). No Windows service and no
+auto-start: nothing runs until it is started by hand. Nothing was added to the system `PATH`.
+The downloaded zip files were deleted after extraction.
+
+## PostgreSQL
+
+- Data folder: `<repo>\.local\pgdata` (git-ignored). Log: `<repo>\.local\postgres.log`.
+- Listens on `localhost:5432` only. Auth: scram-sha-256.
+- Bootstrap superuser = `POSTGRES_USER` from `.env` (same as the Docker image does); database
+  `POSTGRES_DB` created. Password is only in the root `.env` (git-ignored).
+- Minimal settings appended to `.local\pgdata\postgresql.conf`: `max_connections=20`,
+  `shared_buffers=32MB`, `work_mem=2MB`, `maintenance_work_mem=16MB`, `wal_level=minimal`,
+  no parallel workers, `autovacuum_max_workers=1`, `jit=off`. Measured: 6 processes, ~66 MB RAM total.
+- Locale: `--no-locale`, encoding UTF8 (Docker image uses `en_US.utf8`; text sort order may differ).
+
+Start / status / stop (PowerShell, from the repo root):
+
+```powershell
+& "C:\Users\moris110\tools\pgsql-16.15\bin\pg_ctl.exe" -D .local\pgdata -l .local\postgres.log -w start
+& "C:\Users\moris110\tools\pgsql-16.15\bin\pg_ctl.exe" -D .local\pgdata status
+& "C:\Users\moris110\tools\pgsql-16.15\bin\pg_ctl.exe" -D .local\pgdata -w stop
+```
+
+Stop PostgreSQL when you are done with it (least resources). It is stopped by default.
+
+## Node.js
+
+Not on `PATH`. Put it on `PATH` for the current shell only:
+
+```powershell
+$env:PATH = "C:\Users\moris110\tools\node-v22.23.4-win-x64;$env:PATH"
+node --version
+```
+
+## Python venv
+
+`.local\venv` (Python 3.14.10) with `backend/requirements.txt` + `backend/requirements-test.txt`
+(gunicorn is not installed here — Linux only; `pyyaml` is installed only to validate compose files).
+How to run the tests: `testing.md`.
+
+## Frontend on this machine
+
+`frontend/node_modules` is installed (`npm install`). Only ~0.7 GB RAM is free while PostgreSQL,
+Django and a browser run, so:
+- `vite build` may crash with "out of memory" → run it as `RAYON_NUM_THREADS=1 npx vite build`.
+- `vite` dev mode (dependency optimizer) runs out of memory → check pages with the production build
+  instead: `vite preview` (proxies `/api` to Django on `localhost:8000`). The agent's browser-pane
+  config for this lives in `.claude/launch.json` (git-ignored).
+
+## `.env` on this machine
+
+The root `.env` is generated from `.env.example`: `POSTGRES_HOST=localhost` and random local values
+for every `CHANGE-ME` key (Django secret, PostgreSQL, admin, MinIO, reader key). No MinIO runs here,
+so anything that needs MinIO only works in unit tests (fake storage).

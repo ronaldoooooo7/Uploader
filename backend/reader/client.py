@@ -1,0 +1,75 @@
+"""HTTP client for the reader's status API (contract: agent_docs/reader_contract.md)."""
+
+import json
+import uuid
+from dataclasses import dataclass
+
+import urllib3
+from django.conf import settings
+
+STATES = ("reading", "done")
+
+_http = urllib3.PoolManager(maxsize=2)
+
+
+class ReaderStatusError(Exception):
+    """The status API could not be used: unreachable, HTTP error or a response that breaks the contract."""
+
+
+@dataclass(frozen=True)
+class ReaderFileStatus:
+    file_id: uuid.UUID
+    state: str
+    lines_read: int
+    lines_accepted: int
+
+
+def _count(entry, key, index):
+    value = entry.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ReaderStatusError(f"files[{index}].{key} must be a non-negative integer")
+    return value
+
+
+def parse_status(payload):
+    """Validate the whole response; returns {file_id: ReaderFileStatus}."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("files"), list):
+        raise ReaderStatusError("response must be a JSON object with a 'files' list")
+    result = {}
+    for index, entry in enumerate(payload["files"]):
+        if not isinstance(entry, dict):
+            raise ReaderStatusError(f"files[{index}] must be an object")
+        try:
+            file_id = uuid.UUID(str(entry.get("file_id")))
+        except ValueError as exc:
+            raise ReaderStatusError(f"files[{index}].file_id must be a UUID") from exc
+        state = entry.get("state")
+        if state not in STATES:
+            raise ReaderStatusError(f"files[{index}].state must be one of {', '.join(STATES)}")
+        result[file_id] = ReaderFileStatus(
+            file_id, state, _count(entry, "lines_read", index), _count(entry, "lines_accepted", index)
+        )
+    return result
+
+
+def fetch_status():
+    cfg = settings.READER
+    if not cfg["STATUS_URL"]:
+        raise ReaderStatusError("READER_STATUS_URL is not set")
+    try:
+        response = _http.request(
+            "GET",
+            cfg["STATUS_URL"],
+            headers={"X-API-Key": cfg["API_KEY"], "Accept": "application/json"},
+            timeout=urllib3.Timeout(total=cfg["TIMEOUT_SECONDS"]),
+            retries=False,
+        )
+    except urllib3.exceptions.HTTPError as exc:
+        raise ReaderStatusError(f"status API unreachable: {type(exc).__name__}") from exc
+    if response.status != 200:
+        raise ReaderStatusError(f"status API returned HTTP {response.status}")
+    try:
+        payload = json.loads(response.data)
+    except ValueError as exc:
+        raise ReaderStatusError("status API did not return JSON") from exc
+    return parse_status(payload)

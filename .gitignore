@@ -1,0 +1,45 @@
+# Secrets / local config
+.env
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+
+# Django
+staticfiles/
+media/
+
+# Test output from the strong machine (and the archives used to move it / the project)
+test_results/*
+!test_results/.gitkeep
+/test_results*.zip
+*.tar.gz
+
+# Local PostgreSQL data (weak dev machine)
+.local/
+
+# Local preview config for the agent's browser pane
+.claude/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+*.log
+
+# Docker logs the owner shares for debugging
+/logs.txt

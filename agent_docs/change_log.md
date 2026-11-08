@@ -1,0 +1,301 @@
+# Change log
+
+Newest entry on top. Format: see `AGENTS.md` §6.
+
+---
+
+## 2026-11-08 — Swagger / OpenAPI docs
+
+### Added
+- `drf-spectacular==0.30.0` + `drf-spectacular-sidecar==2026.10.1`; `/api/schema/`, `/api/docs/`
+  (when `API_DOCS_ENABLED`, default true); `SPECTACULAR_SETTINGS` with `jwtAuth` + `ReaderApiKey`.
+- `extend_schema` on every view: request/response serializers, error codes per status
+  (`core/openapi.py`, `uploads/openapi.py`, documentation serializers in reader/elastic views);
+  type hints on serializer method fields.
+- "API Docs" link in the UI header (opens `/api/docs/`).
+- Tests: `unit/test_api_docs.py` (all 15 operations, security schemes, Swagger page without CDN,
+  `spectacular --validate --fail-on-warn`, switch off → 404); e2e Swagger + its static files
+  through nginx.
+
+### Decisions
+- D41 (round 5).
+
+### Tests
+- Weak machine: backend 175 passed / 35 skipped; frontend 24 + typecheck + build. Swagger page
+  checked in the browser pane against local Django (all endpoints listed, assets local).
+- Not run here: Docker / nginx path (next strong-machine run).
+
+### Next
+- Owner: rebuild and open `http://<server>:8080/api/docs/`; send the next test run when convenient.
+- Owner still to confirm the upload fix from the previous entry.
+
+---
+
+## 2026-11-08 — Fix — browser uploads stuck at 0 % (owner's manual test)
+
+### Found
+- Owner's screenshot: 3 uploads "Uploading 0 %", slots 3/3. Docker log (`logs.txt`, repo root):
+  after each start the browser asked for part URLs again and again at 2, 2, 4, 8, 16, 32, 60 s —
+  the retry backoff of the upload engine — so every part PUT to MinIO failed in the browser. No part
+  ever reached MinIO, no `/complete/` call. The UI was opened at `http://127.0.0.1:8080` while
+  `.env.example` allowed CORS only for `http://localhost:8080` → the browser blocked the PUTs. The
+  UI showed nothing because retries were silent.
+
+### Fixed
+- `MINIO_PUBLIC_ENDPOINT` may be empty (new default): presigned URLs use the host the user opened +
+  `MINIO_API_PORT` (`services.browser_minio_endpoint`; per-endpoint signers in `storage.py`).
+- `MINIO_CORS_ALLOW_ORIGIN` default `*` in `.env.example` (compose already defaulted to `*`).
+- UI: retry reason shown under the progress bar ("The browser cannot send data to the file storage
+  at … Check … MINIO_CORS_ALLOW_ORIGIN …"); final failure shown as "Stopped in this browser" + text.
+- Test stack MinIO now uses `*`; CORS integration test runs for `localhost`, `127.0.0.1` and an IP
+  origin and checks that `ETag` is exposed.
+
+### Decisions
+- D40.
+
+### Tests
+- Weak machine: backend 171 passed / 34 skipped; frontend 24 vitest + typecheck + build.
+- Not verified here: a real browser upload (no MinIO on this machine) — owner re-tests manually;
+  the CORS cases are covered by the next strong-machine run.
+
+### Next
+- Owner: update `.env` (`MINIO_PUBLIC_ENDPOINT=` empty, `MINIO_CORS_ALLOW_ORIGIN=*`), rebuild, retry.
+  The 3 stuck uploads become `paused` 30 min after their last heartbeat; then Resume with the same file.
+
+---
+
+## 2026-11-08 — Strong-machine runs 3 and 4 reviewed — all phases done
+
+### Tests
+- Run 3 (`test_results3.zip`): 200/200 passed — Phase 3 against real Elasticsearch 8.19.23 and 9.5.5.
+- Run 4 (`test_results4.zip`): backend 202/202 + frontend 23/23 passed, exit code 0 — Phase 4 UI
+  through nginx. Details in `testing.md`. No fixes were needed.
+
+### Next
+- Owner: manual check on a real server (`docker compose up -d --build`, real upload in a browser,
+  resume after closing the tab). Report anything odd.
+- Still open: OQ-8 (MinIO image; `pgsty/minio` used in every run so far).
+- Nothing committed yet (R9) — waiting for the owner to ask.
+
+---
+
+## 2026-11-07 — Phase 4 — React UI and full docker
+
+The owner asked to start Phase 4 before sending the Phase 3 results ("I will send them later").
+
+### Added
+- `frontend/`: React 19 + Vite 8 + TS 5.9 + Ant Design 6 (exact versions in `package.json` +
+  `package-lock.json`). Pages Login, Upload History, Elastic Data; components SummaryCards,
+  UploadModal, EditModal; `api/client.ts` (JWT + refresh, error codes → English messages);
+  `upload/engine.ts` (resumable multipart upload, D38) + `upload/manager.ts` (jobs survive page
+  changes, leave-page warning).
+- `frontend/Dockerfile` (build → nginx; `test` stage for vitest), `frontend/nginx.conf` (SPA +
+  proxy `/api`, `/admin`, `/static`).
+- `docker-compose.yml`: `frontend` service on `FRONTEND_PORT`.
+- `docker-compose.test.yml`: `frontend` and `frontend-tests`; `run_tests.sh` waits for the frontend
+  results; `summarize_junit.py` reads several JUnit files.
+- e2e: UI pages, `/api` login, admin page + static through nginx.
+- `.env.example`: what to set for a real server address.
+
+### Changed
+- MinIO admin calls (capacity) fail fast (no retries, 3 s connect); the stats endpoint also caches
+  a failure, so a dead MinIO no longer slows the dashboard (found while checking the UI locally).
+
+### Decisions
+- D37 UI scope and behaviour, D38 upload engine, D39 serving through nginx.
+
+### Tests
+- Weak machine: frontend typecheck + build + 23 vitest tests pass; backend 168 passed, 34 skipped.
+  Pages checked in the browser pane against the local backend with demo rows (login error, cards,
+  table states, upload modal validation, Elastic sample table).
+- Not run here: Docker builds, real browser upload to MinIO (no MinIO here), all integration tests.
+
+### Next
+- Owner runs the test stack (covers Phases 3 and 4) and sends `test_results/`.
+- Owner tries the real system: `docker compose up -d --build`, then a real upload in the browser.
+
+---
+
+## 2026-11-07 — Phase 3 — Elasticsearch layer, sample data, stats API
+
+### Added
+- `backend/elastic/` app: version-independent REST client (`_search` with from/size/sort/`_source`,
+  `track_total_hits`), auth none / basic / API key, TLS verify + optional CA file, timeouts;
+  `GET /api/elastic/records/` (sample or Elasticsearch, generic columns + rows, paging ≤ 200 per page,
+  first 10 000 documents); `manage.py elastic_load_sample [--index] [--recreate]`.
+- `backend/elastic/sample.py`: 250 deterministic sample rows (`timestamp, source, event, count`).
+- `GET /api/stats/` (`uploads/stats.py`): counts per state, stored files/bytes, slots, pending bytes,
+  lines read/accepted, current reading file, cached MinIO capacity.
+- Settings `ELASTIC` block and `STATS_STORAGE_CACHE_SECONDS`; `.env.example` keys `ELASTIC_API_KEY`,
+  `ELASTIC_CA_CERTS`, `ELASTIC_FIELDS`, `ELASTIC_SORT_FIELD`, `STATS_STORAGE_CACHE_SECONDS`.
+- Test stack: real `elasticsearch:8.19.23` and `elasticsearch:9.5.5` (security on, HTTP, 512 MB heap).
+- Tests: `unit/test_elastic.py` (sample, paging, auth headers, field picking, result window, error
+  mapping, timeouts, loader), `unit/test_stats.py`, `integration/test_elastic.py` (both versions,
+  basic + API key auth, wrong password, no credentials, missing index), stats + elastic over HTTP in
+  `integration/test_e2e_http.py`; `tests/http_stub.py`.
+
+### Decisions
+- D32 plain REST connector (owner did not answer OQ-10; all versions/auth supported instead).
+- D33 stats content; D34 Elastic problems never affect uploads; D35 10 000-document paging limit;
+  D36 sample data.
+
+### Tests
+- Weak machine: 168 passed, 32 skipped (integration); unit tests also pass with unusual env values.
+- Not run here: Docker build, integration tests (strong machine, run 3, expected 200 tests).
+
+### Next
+- Owner runs the test stack (run 3) and sends `test_results/`.
+- Still open: OQ-8 (MinIO image). OQ-10 is informational.
+- Then Phase 4 (React UI).
+
+---
+
+## 2026-11-07 — Strong-machine run 2 reviewed — Phases 1 and 2 done
+
+### Tests
+- `test_results.zip` (04:55): **150/150 passed** (131 unit + 19 integration), no warnings.
+  Details in `testing.md`. Phases 1 and 2 marked done in `PROJECT.md` §11.
+
+### Next
+- Phase 3. The owner did not answer the Elasticsearch version/auth question (the other services that
+  write to Elasticsearch are not built yet), so the connector is built version-independent (plain
+  REST `_search`) with every auth option configurable — see the Phase 3 entry.
+
+---
+
+## 2026-11-07 — Phase 2 — reader queue (+ fixes from strong-machine run 1)
+
+### Strong-machine run 1 (Phase 1) — reviewed
+- 101 tests: 96 passed, 5 failed. All 13 integration tests passed (details in `testing.md`).
+- The 5 failures were unit tests reading the test container's `UPLOAD_PART_SIZE_MB=5`; the app was
+  fine. **Fixed:** `tests/unit/conftest.py` pins `UPLOADS` and `READER` for every unit test. Verified
+  locally with the container's env values.
+
+### Added
+- `backend/reader/` app: `POST /api/reader/new_file/` (`X-API-Key`), status-API client with strict
+  validation, `apply_status` (reading → lines, done → `read_done`, missing → requeue, error → warning
+  only), immediate status check on `new_file` (D30), worker poll every
+  `READER_STATUS_POLL_INTERVAL_MINUTES`.
+- `UploadedFile.reader_checked_at`, `reader_error`; queue index on (`state`, `-priority`,
+  `created_at`) — migration `uploads/0002_reader_fields_and_queue_index`.
+- `READER` settings block (download URL lifetime capped at the S3 maximum of 168 h).
+- `tests/mock_reader.py` (stdlib HTTP stand-in for the reader status API) and the `mock-reader`
+  service in `docker-compose.test.yml`.
+- Tests: `unit/test_reader.py`, `unit/test_reader_client.py`, `unit/test_storage_capacity.py`,
+  `integration/test_reader.py`, reader flow in `integration/test_e2e_http.py`.
+- `agent_docs/reader_contract.md` — contract to share with the reader team.
+
+### Changed
+- `parse_capacity`: newer MinIO reports no `standardSCData`; data drives = `totalDrivesPerSet` − parity.
+- MinIO server info saved by tests no longer contains `minio_env_vars`.
+- Stale-upload test checks the exact env-override line.
+- Worker runs the upload jobs and the reader poll independently (one failing job does not stop the other).
+- `.gitignore`: `test_results*.zip`, `*.tar.gz`.
+
+### Decisions
+- D29 tie-break by upload **start** time; D30 immediate status check; D31 plain HTTP (round 4).
+
+### Tests
+- Weak machine: 131 passed, 19 skipped (integration), also with the test container's env values.
+- Not run here: Docker build and the 19 integration tests (strong machine, run 2).
+
+### Next
+- Owner runs `docker-compose.test.yml` (run 2, expected 150 tests) and sends `test_results/`.
+- OQ-8 (MinIO image) still unanswered.
+- Then Phase 3 (Elasticsearch layer, sample data, stats API).
+
+---
+
+## 2026-11-07 — Phase 1 — backend core, resumable upload, docker + tests
+
+### Added
+- `backend/` Django 5.2.19 project: apps `core` (errors, health, `wait_for_services`, `env_report`),
+  `accounts` (JWT login/refresh/me, `ensure_admin`), `uploads` (model, MinIO storage, services,
+  API, `ensure_bucket`, `run_worker`). Migration `uploads/0001_initial`.
+- Upload API (PROJECT.md §8): start / parts / progress / resume / complete / history / detail / edit.
+- Global slot limit with a PostgreSQL advisory lock; free-space check from the MinIO admin API with
+  reservation of unfinished uploads; stall → paused; expiry by inactivity aborts the multipart upload.
+- `docker-compose.yml` (postgres, minio, backend, worker) and `docker-compose.test.yml`
+  (postgres on tmpfs, minio, backend, tests → `test_results/`).
+- `backend/Dockerfile`, `docker/entrypoint.sh`, `docker/run_tests.sh`, `.gitattributes` (LF).
+- 88 unit tests + 13 integration tests (real MinIO, CORS preflight, MinIO stale-upload setting,
+  end-to-end over HTTP against the running backend).
+- `.env.example`: `MINIO_IMAGE`, `MINIO_STALE_UPLOADS_EXPIRY`, `MINIO_DATA_DIR`, `POSTGRES_DATA_DIR`,
+  `UPLOAD_HEARTBEAT_SECONDS`, `LOG_LEVEL`.
+- `agent_docs/testing.md`.
+
+### Decisions
+- D22–D25 from round 3 (priority 10 = highest, `file_id`, reader keeps `done` 30 days, no change on
+  status-API errors).
+- D26 expiry by inactivity (agent's interpretation — a 1 TB upload may run > 7 days); MinIO's own
+  24 h stale-upload cleanup raised to 8760 h.
+- D27 UI heartbeat; D28 `minio` SDK only (no boto3, less memory).
+- Backend refuses to start with `CHANGE-ME` values unless `DJANGO_DEBUG=true`.
+
+### Found
+- The official `minio/minio` image is no longer published (Docker Hub: repository not found; quay.io:
+  no tags). Default set to `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` (community build, same
+  entrypoint/layout as the official image, includes `mc`). Other images seen: `bitnamilegacy/minio`
+  (frozen), `chainguard/minio` (only `latest` free). → OQ-8.
+
+### Tests
+- Weak machine (Windows, Python 3.14, PostgreSQL 16.15): 88 passed, 13 skipped (integration).
+  Includes 10 parallel start requests → exactly 3 accepted.
+- Not run here: Docker build, integration tests (no Docker/MinIO on this machine, R6).
+
+### Next
+- Owner runs `docker-compose.test.yml` on the strong machine and sends `test_results/`.
+- Owner answers OQ-2, OQ-4b (Phase 2), OQ-8 (MinIO image), OQ-9 (HTTPS, Phase 4).
+- Then Phase 2 (reader API).
+
+---
+
+## 2026-11-07 — Phase 0 — local tools on the weak machine
+
+### Added
+- Portable PostgreSQL 16.15 (server + client tools) in `C:\Users\moris110\tools\pgsql-16.15`.
+- Portable Node.js 22.23.4 LTS in `C:\Users\moris110\tools\node-v22.23.4-win-x64` (SHA-256 verified).
+- PostgreSQL data folder `.local/pgdata` with minimal settings; app database created.
+- Root `.env` for this machine (git-ignored): `POSTGRES_HOST=localhost`, random `POSTGRES_PASSWORD`.
+- `agent_docs/dev_environment.md` — versions, locations, start/stop commands.
+
+### Decisions
+- D20: reader states are only `reading` / `done`; no read failure (round 2).
+- D21: when two ways exist, choose the one that uses fewer resources; PostgreSQL runs as a user
+  process started by hand (no Windows service, no auto-start); nothing added to system `PATH`.
+
+### Tests
+- `postgres --version`, `node --version`, `npm --version` OK. PostgreSQL started, `select version()`
+  OK, settings confirmed (`shared_buffers=32MB`, `max_connections=20`, `jit=off`, `wal_level=minimal`);
+  ~66 MB RAM for 6 processes. Then stopped again.
+
+### Next
+- Waiting for the owner's go-ahead to start Phase 1.
+- Still open (Phase 2 only): OQ-1, OQ-2, OQ-4, OQ-5 and the identifier part of OQ-3.
+
+---
+
+## 2026-11-07 — Phase 0 — agent docs and configuration
+
+### Added
+- Git repository initialized (branch `main`). **Nothing committed** (R9).
+- `agent_docs/00_original_brief.md` — owner's first request, verbatim.
+- `agent_docs/01_clarifications.md` — round-1 questions, owner's verbatim answers, interpretation.
+- `agent_docs/PROJECT.md` — purpose, rules R1–R14, requirements, decisions D1–D19,
+  architecture, domain model draft, API draft, reader contract draft, phases, open questions.
+- `agent_docs/AGENTS.md` — how agents must work.
+- Root `CLAUDE.md` and `AGENTS.md` — pointer files only (approved exception to R4).
+- `.env.example` — all configuration keys known so far.
+- `.gitignore`.
+
+### Decisions
+- D1–D19 recorded from clarification round 1 (see `01_clarifications.md`).
+- PostgreSQL 16 (owner changed it from the proposed 17).
+
+### Tests
+- None (documentation only).
+
+### Next
+- Waiting for the owner's answers to round-2 questions OQ-1…OQ-7 (`PROJECT.md` §12).
+- Phase 1 can start after OQ-1, OQ-2 and OQ-7 are answered; Phase 2 needs OQ-3…OQ-6.
+- Directories `backend/`, `frontend/`, `test_results/` are created in the phase that needs them.

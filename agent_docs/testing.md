@@ -1,0 +1,82 @@
+# Testing
+
+Two kinds of tests (all under `backend/tests/`, pytest + pytest-django, real PostgreSQL always):
+
+| Kind | Folder | Needs | Where it runs |
+|------|--------|-------|---------------|
+| Unit | `tests/unit/` | PostgreSQL only; MinIO replaced by `tests/fakes.py`; reader status API stubbed or served by `tests/mock_reader.py` in a thread; Elasticsearch answered by `tests/http_stub.py` (recording HTTP stub) | weak dev machine **and** strong machine |
+| Integration | `tests/integration/` (marker `integration`) | real MinIO + `mock-reader` + real Elasticsearch **8.19.23 and 9.5.5** (security on, plain HTTP) + the running backend container | strong machine only (`RUN_INTEGRATION_TESTS=1`) |
+
+Integration tests are skipped automatically unless `RUN_INTEGRATION_TESTS=1`.
+
+Frontend: `frontend/src/**/*.test.ts` (vitest, node environment) — upload engine (parts, resume,
+retries, auto-resume on `upload_paused`, parallel limit) and formatting. Locally:
+`npx vitest run` and `npx tsc --noEmit` in `frontend/` (Node on PATH, see `dev_environment.md`).
+In the test stack the `frontend-tests` container writes `test_results/frontend/` and idles; the
+`tests` container waits for `frontend/exit_code.txt` and puts both results in `summary.txt`.
+The e2e tests also load the UI and call `/api` and `/admin` through nginx (`frontend` container).
+
+Unit tests pin their own `UPLOADS` / `READER` settings (`tests/unit/conftest.py`), so environment
+values (e.g. the test container's `UPLOAD_PART_SIZE_MB=5`) cannot change their results. Lesson from
+run 1: never let a unit test depend on `.env` / container settings.
+
+`tests/mock_reader.py` stands in for the reader's status API (contract: `reader_contract.md`):
+`GET /status` answers as configured; `POST /_control` sets `files`, `status_code`, `raw`, `delay`
+(or `reset`); `GET /_control` shows the config plus `calls` and `last_api_key`.
+
+## Weak dev machine (agent)
+
+```powershell
+& "C:\Users\moris110\tools\pgsql-16.15\bin\pg_ctl.exe" -D .local\pgdata -l .local\postgres.log -w start
+cd backend
+..\.local\venv\Scripts\python.exe -m pytest -q
+cd ..
+& "C:\Users\moris110\tools\pgsql-16.15\bin\pg_ctl.exe" -D .local\pgdata -w stop
+```
+
+The venv is `.local\venv` (Python 3.14, packages from `backend/requirements*.txt`). Stop PostgreSQL afterwards (D21).
+
+## Strong machine (owner, Ubuntu 24.04 + Docker)
+
+1. Copy the project folder (or the `.tar.gz` the agent prepared) to the machine. `.env` is **not**
+   needed for tests; if Docker Hub / PyPI are not reachable, create `.env` with only
+   `IMAGE_REGISTRY_PREFIX`, `PIP_INDEX_URL` (and `MINIO_IMAGE` if needed).
+2. Run:
+   ```bash
+   docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from tests
+   docker compose -f docker-compose.test.yml down -v
+   ```
+3. Send back the whole `test_results/` folder.
+
+What the test stack does: PostgreSQL 16 (tmpfs) + MinIO + `mock-reader` + `es8` + `es9` (512 MB heap
+each) + the backend container (gunicorn, migrations, first admin, bucket) + a `tests` container that
+runs `backend/docker/run_tests.sh`. Needs roughly 3 GB of free RAM.
+
+## Files in `test_results/`
+
+| File | Content |
+|------|---------|
+| `summary.txt` | pass/fail counts, failing tests, `RESULT: PASS/FAIL`, pytest exit code |
+| `pytest_output.txt` | full verbose pytest output |
+| `junit.xml` | machine-readable results |
+| `environment.txt` | Python/Django/package/PostgreSQL/MinIO versions, MinIO capacity, upload settings |
+| `worker_once.txt` | one worker round against the migrated DB |
+| `wait_for_services.txt` | service start-up wait log |
+| `minio_server_info.json`, `minio_capacity.json`, `minio_cors_headers.json`, `minio_api_config.txt` | MinIO diagnostics written by integration tests |
+| `elastic_versions.json` | Elasticsearch versions the connector was tested against |
+| `frontend/junit.xml`, `frontend/output.txt`, `frontend/exit_code.txt` | frontend unit tests (vitest) |
+
+## Reviewing a run (agent)
+
+1. Read `summary.txt`, then the failing tests in `pytest_output.txt`.
+2. Check `environment.txt` for unexpected versions.
+3. Record the run in `change_log.md` (date, phase, counts, fixes) and fix failures.
+
+## Test runs received
+
+| Date | Phase | Result | Notes |
+|------|-------|--------|-------|
+| 2026-11-07 | 1 | 96/101 passed | Run 1 (`test_results.zip` in the repo root). All 13 integration tests passed: real multipart upload + resume + expiry, slot limit, free-space refusal, CORS (preflight 204, `Access-Control-Allow-Origin` and `ETag` exposed), MinIO stale-upload override (`MINIO_API_STALE_UPLOADS_EXPIRY=8760h` env overrides the stored `24h`), end-to-end over HTTP. Environment: Python 3.12.16, PostgreSQL 16.15 (Alpine), MinIO `pgsty` RELEASE.2026-08-04, single drive 250 GB (204 GB free), `backend` has no `standardSCData` key. **5 unit failures**: they read the container's `UPLOAD_PART_SIZE_MB=5` instead of fixed values → fixed by pinning settings in `tests/unit/conftest.py`; app code was not at fault. |
+| 2026-11-07 | 1 + 2 | **150/150 passed** | Run 2 (`test_results.zip`, 04:55). 131 unit + 19 integration, no warnings, `pytest exit code: 0`. Confirms the run-1 fix and Phase 2: real download URL for the reader, reader cycle against the mock status API (409 while reading, done → `read_done`, missing → requeue, HTTP 503 and timeout keep the file reading), full reader flow over HTTP against the running backend. Same environment as run 1. `minio_server_info.json` no longer contains `minio_env_vars`. |
+| 2026-11-07 | 1–3 | **200/200 passed** | Run 3 (`test_results3.zip`, Phase 3 package). Connector verified against real Elasticsearch 8.19.23 and 9.5.5: first page, paging, API-key auth, wrong password / no credentials / missing index → 503 with reason. |
+| 2026-11-08 | 1–4 | **202/202 backend + 23/23 frontend passed** | Run 4 (`test_results4.zip`, Phase 4 package). Adds UI served by nginx (SPA routes, no-cache), `/api` login and Django admin + static through nginx, vitest results from `frontend-tests`. No warnings, overall exit code 0. Not covered: a real upload from a real browser (manual check by the owner). |
