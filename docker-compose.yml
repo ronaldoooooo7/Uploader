@@ -1,20 +1,20 @@
 # Uploader system. Start:  cp .env.example .env  (edit every CHANGE-ME)  then  docker compose up -d --build
 # Services: postgres, minio, backend (API), worker, frontend (UI + proxy). Elasticsearch is external.
 
-x-backend: &backend
-  build:
-    context: ./backend
-    args:
-      IMAGE_REGISTRY_PREFIX: ${IMAGE_REGISTRY_PREFIX:-}
-      PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
-  image: uploader-backend:latest
-  env_file: .env
-  restart: unless-stopped
-  depends_on:
-    postgres:
-      condition: service_healthy
-    minio:
-      condition: service_started
+# x-backend: &backend
+#   build:
+#     context: ./backend
+#     args:
+#       IMAGE_REGISTRY_PREFIX: ${IMAGE_REGISTRY_PREFIX:-}
+#       PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+#   image: uploader-backend:latest
+#   env_file: .env
+#   restart: unless-stopped
+#   depends_on:
+#     postgres:
+#       condition: service_healthy
+#     minio:
+#       condition: service_started
 
 services:
   postgres:
@@ -24,6 +24,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-uploader}
       POSTGRES_USER: ${POSTGRES_USER:-uploader}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      - "5432:5432"
     # Minimal resources (R6). Raise in .env if the server needs more.
     command:
       - postgres
@@ -70,39 +72,43 @@ services:
     volumes:
       - ${MINIO_DATA_DIR:-minio_data}:/data
 
-  backend:
-    <<: *backend
-    command: ["web"]
-    ports:
-      - "${BACKEND_PORT:-8000}:8000"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3)"]
-      interval: 10s
-      timeout: 5s
-      retries: 30
-      start_period: 20s
+  # backend:
+  #   <<: *backend
+  #   command: ["web"]
+  #   ports:
+  #     - "${BACKEND_PORT:-8000}:8000"
+  #   healthcheck:
+  #     test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3)"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 30
+  #     start_period: 20s
 
-  worker:
-    <<: *backend
-    command: ["worker"]
-    depends_on:
-      backend:
-        condition: service_healthy
+  # worker:
+  #   <<: *backend
+  #   command: ["worker"]
+  #   depends_on:
+  #     backend:
+  #       condition: service_healthy
 
   # UI + reverse proxy for /api, /admin, /static. Open http://<server>:${FRONTEND_PORT}
-  frontend:
-    build:
-      context: ./frontend
-      args:
-        IMAGE_REGISTRY_PREFIX: ${IMAGE_REGISTRY_PREFIX:-}
-        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
-    image: uploader-frontend:latest
-    restart: unless-stopped
-    ports:
-      - "${FRONTEND_PORT:-8080}:80"
-    depends_on:
-      backend:
-        condition: service_healthy
+  # frontend:
+  #   build:
+  #     context: ./frontend
+  #     args:
+  #       IMAGE_REGISTRY_PREFIX: ${IMAGE_REGISTRY_PREFIX:-}
+  #       NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
+  #       VITE_API_URL: ${VITE_API_URL:-/api}
+  #       VITE_HISTORY_REFRESH_MS: ${VITE_HISTORY_REFRESH_MS:-5000}
+  #       VITE_STATS_REFRESH_MS: ${VITE_STATS_REFRESH_MS:-10000}
+  #       VITE_UPLOAD_PARALLEL_PARTS: ${VITE_UPLOAD_PARALLEL_PARTS:-2}
+  #   image: uploader-frontend:latest
+  #   restart: unless-stopped
+  #   ports:
+  #     - "${FRONTEND_PORT:-8080}:80"
+  #   depends_on:
+  #     backend:
+  #       condition: service_healthy
 
 volumes:
   pg_data:

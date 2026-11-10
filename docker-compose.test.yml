@@ -93,6 +93,10 @@ services:
       args:
         IMAGE_REGISTRY_PREFIX: ${IMAGE_REGISTRY_PREFIX:-}
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
+        VITE_API_URL: ${VITE_API_URL:-/api}
+        VITE_HISTORY_REFRESH_MS: ${VITE_HISTORY_REFRESH_MS:-5000}
+        VITE_STATS_REFRESH_MS: ${VITE_STATS_REFRESH_MS:-10000}
+        VITE_UPLOAD_PARALLEL_PARTS: ${VITE_UPLOAD_PARALLEL_PARTS:-2}
     image: uploader-frontend:test
     depends_on:
       backend:

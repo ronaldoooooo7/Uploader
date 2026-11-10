@@ -11,7 +11,7 @@ from .errors import FileInReading
 
 
 class ReaderFileSerializer(serializers.Serializer):
-    """Documentation of `services.file_payload` (agent_docs/reader_contract.md)."""
+    """Documentation of `services.file_payload` (agent_docs/PROJECT.md §4.1)."""
 
     file_id = serializers.UUIDField()
     bucket = serializers.CharField()
@@ -48,7 +48,7 @@ class NewFileView(APIView):
         summary="Next file to read (reader service)",
         description="Highest priority first; equal priority -> the upload that started first. While a file "
         "is being read the uploader first asks the reader's status API, then answers 409 if it is still "
-        "reading. Contract: agent_docs/reader_contract.md.",
+        "reading. Contract: agent_docs/PROJECT.md §4.",
         auth=[{"ReaderApiKey": []}],
         request=None,
         responses={

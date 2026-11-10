@@ -27,9 +27,11 @@ class StatusStub:
         self.files = []
         self.error = None
         self.calls = 0
+        self.asked = []
 
-    def __call__(self):
+    def __call__(self, file_ids):
         self.calls += 1
+        self.asked.append([str(f) for f in file_ids])
         if self.error:
             raise ReaderStatusError(self.error)
         return parse_status({"files": self.files})
@@ -159,6 +161,7 @@ def test_second_call_while_reading_gives_409_and_updates_lines(reader, queued, s
     assert body["code"] == "file_in_reading"
     assert body["file"]["file_id"] == str(first.pk) and body["file"]["download_url"]
     assert status.calls == 1  # D30: checked right away
+    assert status.asked == [[str(first.pk)]]  # the reader is told which file(s) we think it reads
     first = refresh(first)
     assert (first.state, first.lines_read, first.lines_accepted) == (UploadState.READING, 1200, 1100)
     assert first.reader_status_at

@@ -1,4 +1,4 @@
-"""HTTP client for the reader's status API (contract: agent_docs/reader_contract.md)."""
+"""HTTP client for the reader's status API (contract: agent_docs/PROJECT.md §4.2)."""
 
 import json
 import uuid
@@ -52,15 +52,18 @@ def parse_status(payload):
     return result
 
 
-def fetch_status():
+def fetch_status(file_ids):
+    """Ask the reader about `file_ids` (the files `reading` in PostgreSQL):
+    POST {READER_STATUS_URL} with {"file_ids": [...]}; see agent_docs/PROJECT.md §4.2."""
     cfg = settings.READER
     if not cfg["STATUS_URL"]:
         raise ReaderStatusError("READER_STATUS_URL is not set")
     try:
         response = _http.request(
-            "GET",
+            "POST",
             cfg["STATUS_URL"],
-            headers={"X-API-Key": cfg["API_KEY"], "Accept": "application/json"},
+            body=json.dumps({"file_ids": [str(file_id) for file_id in file_ids]}),
+            headers={"X-API-Key": cfg["API_KEY"], "Accept": "application/json", "Content-Type": "application/json"},
             timeout=urllib3.Timeout(total=cfg["TIMEOUT_SECONDS"]),
             retries=False,
         )

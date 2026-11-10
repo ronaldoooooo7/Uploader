@@ -1,8 +1,9 @@
 """Stand-in for the reader's status API (the real reader is not built yet).
 
-    GET  /status    -> {"files": [...]} as configured; needs header X-API-Key = MOCK_READER_API_KEY
+    POST /status    -> {"files": [...]} as configured; body {"file_ids": [...]};
+                       needs header X-API-Key = MOCK_READER_API_KEY
     POST /_control  -> change behaviour: {"files": [...], "status_code": 200, "raw": null, "delay": 0}
-    GET  /_control  -> current behaviour + "calls" + "last_api_key"
+    GET  /_control  -> current behaviour + "calls" + "last_api_key" + "last_body"
 
 Runs as the `mock-reader` service in docker-compose.test.yml and inside unit tests (thread).
 Standard library only.
@@ -24,6 +25,7 @@ class _State:
         self.config = dict(DEFAULTS)
         self.calls = 0
         self.last_api_key = None
+        self.last_body = None
 
 
 def _handler(state):
@@ -43,13 +45,15 @@ def _handler(state):
             if self.path.startswith("/_control"):
                 with state.lock:
                     return self._send(
-                        200, {**state.config, "calls": state.calls, "last_api_key": state.last_api_key}
+                        200, {**state.config, "calls": state.calls, "last_api_key": state.last_api_key, "last_body": state.last_body}
                     )
-            if not self.path.startswith("/status"):
-                return self._send(404, {"detail": "not found"})
+            return self._send(404, {"detail": "not found"})
+
+        def _status(self, body):
             with state.lock:
                 state.calls += 1
                 state.last_api_key = self.headers.get("X-API-Key")
+                state.last_body = body
                 config = dict(state.config)
             if config["delay"]:
                 time.sleep(config["delay"])
@@ -60,13 +64,19 @@ def _handler(state):
             return self._send(config["status_code"], {"files": config["files"]})
 
         def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) or b"{}"
+            if self.path.startswith("/status"):
+                try:
+                    return self._status(json.loads(raw))
+                except ValueError:
+                    return self._send(400, {"detail": "body must be JSON"})
             if not self.path.startswith("/_control"):
                 return self._send(404, {"detail": "not found"})
-            length = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(length) or b"{}")
+            body = json.loads(raw)
             with state.lock:
                 if body.pop("reset", False):
-                    state.config, state.calls, state.last_api_key = dict(DEFAULTS), 0, None
+                    state.config, state.calls, state.last_api_key, state.last_body = dict(DEFAULTS), 0, None, None
                 state.config.update({k: v for k, v in body.items() if k in DEFAULTS})
                 return self._send(200, state.config)
 

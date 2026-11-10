@@ -4,6 +4,52 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-09 — Frontend rewrite, reader status input, docs merged
+
+Owner's requests: rewrite the frontend with the senior-frontend skill and the bulletproof-react
+structure, no hard-coded APIs, axios; the reader status API must receive the IDs that are `reading`
+in PostgreSQL; merge `01_clarifications.md` and `reader_contract.md` into `PROJECT.md`.
+
+### Changed — backend
+- `reader/client.fetch_status(file_ids)` now calls `POST {READER_STATUS_URL}` with
+  `{"file_ids": [...]}` (JSON); `check_reading_file` sends the reading file's ID (D42, contract v2).
+- `tests/mock_reader.py` serves `POST /status` and records `last_body`; unit, client and
+  integration tests assert the body.
+
+### Changed — frontend (D43)
+- Rewritten in the bulletproof-react layout: `src/app` (provider, router, routes), `src/components`
+  (errors, layouts, ui), `src/config` (env, paths), `src/features/{auth,uploads,dashboard,elastic}`,
+  `src/lib` (api-client, api-error, auth, auth-tokens, protected-route, react-query), `src/testing`,
+  `src/types/api.ts`, `src/utils/format.ts`. Old `src/api`, `src/pages`, `src/components`,
+  `src/upload` removed.
+- axios client with base URL from `VITE_API_URL` (root `.env`), auth header, single-flight token
+  refresh, logout event, errors → `ApiError`; separate axios instance for presigned MinIO PUTs
+  (upload progress). @tanstack/react-query for server state; zustand store for upload jobs.
+- ESLint 10 flat config: typescript-eslint, react-hooks, react-refresh, import-x
+  `no-restricted-paths` (no cross-feature imports; shared → features → app), `no-cycle`,
+  check-file kebab-case; Prettier. Verified the rules catch violations.
+- Tests (Vitest + Testing Library, jsdom): 40 tests in 7 files.
+- `.env.example`: `VITE_API_URL`, `VITE_HISTORY_REFRESH_MS`, `VITE_STATS_REFRESH_MS`,
+  `VITE_UPLOAD_PARALLEL_PARTS`; passed as build args in both compose files; frontend test container
+  also runs typecheck + lint + format check.
+
+### Changed — agent docs
+- `PROJECT.md` rewritten: features (§3) now hold every owner answer as an exact rule, reader contract
+  in §4 (v2), decision log with sources, new rules R15 (least resources) and R16 (frontend standard).
+  `01_clarifications.md` and `reader_contract.md` deleted; `AGENTS.md` workflow records answers in
+  `PROJECT.md`. References in code/docs updated.
+
+### Tests
+- Weak machine: backend unit 175 passed; frontend `npm run check` (typecheck, lint, Prettier,
+  40 tests) passed; build OK; UI checked in the browser against local Django (login error + redirect,
+  cards, history table, Elastic page, API Docs link).
+- Not run here: Docker builds, integration tests (run 5 on the strong machine).
+
+### Next
+- Owner runs the test stack (run 5) and the manual upload check; answers OQ-8 and OQ-11.
+
+---
+
 ## 2026-11-08 — Swagger / OpenAPI docs
 
 ### Added

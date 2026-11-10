@@ -6,15 +6,14 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
 ## 1. Read before doing anything
 
 1. `agent_docs/AGENTS.md` (this file) — how to work.
-2. `agent_docs/PROJECT.md` — requirements, rules (R*), decisions (D*), open questions (OQ*), phase status.
+2. `agent_docs/PROJECT.md` — the single source of truth: rules (R*), exact features (F-*), the reader
+   contract (§4 — shared with the reader team; change it only with the owner's approval), decisions
+   (D*), open questions (OQ*), phase status.
 3. `agent_docs/change_log.md` — latest entry first; its **Next** section says where work stopped.
 4. `agent_docs/dev_environment.md` — tools on the weak dev machine and how to start/stop PostgreSQL.
    `agent_docs/testing.md` — how tests are organized, run locally and on the strong machine, and the
    log of test runs received from the owner.
-   `agent_docs/reader_contract.md` — the API contract with the reader service (shared with its team;
-   change it only with the owner's approval).
-5. When intent is unclear: `00_original_brief.md` (owner's first request, verbatim) and
-   `01_clarifications.md` (questions + verbatim answers).
+5. When intent is unclear: `00_original_brief.md` (owner's first request, verbatim).
 
 ## 2. Golden rules (full list: PROJECT.md §2)
 
@@ -39,14 +38,15 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
 
 - The owner usually writes in **Persian**: answer in Persian.
 - Code, comments, commit messages, docs in `agent_docs/` and the UI: **English**.
-- When recording the owner's answers, keep their words verbatim and add an English interpretation.
+- When recording the owner's answers, write them as precise features/decisions in `PROJECT.md` (with date and source).
 
 ## 4. Workflow for every task
 
 1. Read the files in §1. Identify the phase and the open questions that touch the task.
 2. Run the conflict check (§2). Ask about anything ambiguous; wait for answers.
-3. Record answers: new round in `01_clarifications.md` (questions, verbatim answers,
-   interpretation), new/changed decisions in `PROJECT.md` §5, remove answered items from §12.
+3. Record answers **directly in `PROJECT.md`** (R2): turn each answer or new request into a precise
+   feature (§3) or contract rule (§4), add the decision with its source and date (§5), and remove
+   answered items from the open questions (§11). There is no separate Q&A file.
 4. Implement only what is clear. Keep changes small and in the phase's scope.
 5. Verify what you can on the weak machine (static checks, unit tests against local PostgreSQL).
 6. Update `change_log.md` (format in §6) and the phase table in `PROJECT.md` §11.
@@ -86,7 +86,12 @@ Newest entry on top:
 
 - Backend: Python 3.12 (Docker), Django 5.2 LTS, DRF, simplejwt, PostgreSQL 16, pytest + pytest-django.
 - File bytes never go through Django (D1). Long work goes to the `worker` (D16) — never block a request.
-- Frontend: React + Vite + TypeScript + Ant Design; English only; LTR.
+- Frontend (R16, F-UI-2/3, D43): React + Vite + TypeScript + Ant Design; English only; LTR.
+  bulletproof-react layout (`app/`, `components/`, `config/`, `features/<f>/{api,components,hooks,stores,utils}`,
+  `lib/`, `testing/`, `types/`, `utils/`); kebab-case files; `@/` imports; features never import each other
+  (compose them in `app/routes`); all HTTP through `@/lib/api-client` (axios, base URL `VITE_API_URL`);
+  requests as `get-*.ts` (fetcher + query options + react-query hook). Before handing over run
+  `npm run check` (typecheck, ESLint, Prettier, Vitest) — the lint rules enforce the structure.
 - Keep resource use low (small connection pools, few gunicorn workers, minimal PostgreSQL config).
 - Every API error returns JSON with a stable machine-readable `code` (e.g. `upload_slots_full`,
   `insufficient_storage`, `file_in_reading`) plus a human-readable `detail`.

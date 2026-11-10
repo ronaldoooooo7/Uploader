@@ -66,6 +66,7 @@ def test_reader_cycle_with_status_api(reader, uploaded):
     assert busy.status_code == 409 and busy.json()["code"] == "file_in_reading"
     state = control()
     assert state["calls"] == 1 and state["last_api_key"] == settings.READER["API_KEY"]
+    assert state["last_body"] == {"file_ids": [file_id]}
     row = UploadedFile.objects.get(pk=file_id)
     assert (row.lines_read, row.lines_accepted) == (1000, 990)
 

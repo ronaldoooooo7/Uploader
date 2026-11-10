@@ -78,7 +78,7 @@ def check_reading_file(now=None):
     if reading is None:
         return None
     try:
-        outcome = client.fetch_status()
+        outcome = client.fetch_status([reading.pk])
     except ReaderStatusError as exc:
         outcome = exc
     return apply_status(reading.pk, outcome, now or timezone.now())
@@ -126,7 +126,7 @@ def next_file():
 
 
 def file_payload(upload):
-    """What the reader receives about a file (agent_docs/reader_contract.md)."""
+    """What the reader receives about a file (agent_docs/PROJECT.md §4.1)."""
     now = timezone.now()
     hours = settings.READER["DOWNLOAD_URL_EXPIRY_HOURS"]
     return {

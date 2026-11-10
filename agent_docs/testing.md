@@ -9,18 +9,20 @@ Two kinds of tests (all under `backend/tests/`, pytest + pytest-django, real Pos
 
 Integration tests are skipped automatically unless `RUN_INTEGRATION_TESTS=1`.
 
-Frontend: `frontend/src/**/*.test.ts` (vitest, node environment) — upload engine (parts, resume,
-retries, auto-resume on `upload_paused`, parallel limit) and formatting. Locally:
-`npx vitest run` and `npx tsc --noEmit` in `frontend/` (Node on PATH, see `dev_environment.md`).
-In the test stack the `frontend-tests` container writes `test_results/frontend/` and idles; the
-`tests` container waits for `frontend/exit_code.txt` and puts both results in `summary.txt`.
+Frontend: `frontend/src/**/*.test.{ts,tsx}` (Vitest, jsdom, Testing Library; setup in
+`src/testing/setup-tests.ts`, providers in `src/testing/test-utils.tsx`): upload engine, axios client
+(token, refresh, logout, error codes), login form, upload modal, summary cards, Elastic table, formatting.
+Locally: `npm run check` in `frontend/` (Node on PATH, see `dev_environment.md`). In the test stack the
+`frontend-tests` container runs typecheck + ESLint + Prettier (`frontend/static_checks.txt`) and Vitest
+(`frontend/junit.xml`), writes `frontend/exit_code.txt` and idles; the `tests` container waits for it
+and puts both results in `summary.txt`.
 The e2e tests also load the UI and call `/api` and `/admin` through nginx (`frontend` container).
 
 Unit tests pin their own `UPLOADS` / `READER` settings (`tests/unit/conftest.py`), so environment
 values (e.g. the test container's `UPLOAD_PART_SIZE_MB=5`) cannot change their results. Lesson from
 run 1: never let a unit test depend on `.env` / container settings.
 
-`tests/mock_reader.py` stands in for the reader's status API (contract: `reader_contract.md`):
+`tests/mock_reader.py` stands in for the reader's status API (contract: `PROJECT.md` §4.2; it records the request body as `last_body`):
 `GET /status` answers as configured; `POST /_control` sets `files`, `status_code`, `raw`, `delay`
 (or `reset`); `GET /_control` shows the config plus `calls` and `last_api_key`.
 
@@ -64,7 +66,7 @@ runs `backend/docker/run_tests.sh`. Needs roughly 3 GB of free RAM.
 | `wait_for_services.txt` | service start-up wait log |
 | `minio_server_info.json`, `minio_capacity.json`, `minio_cors_headers.json`, `minio_api_config.txt` | MinIO diagnostics written by integration tests |
 | `elastic_versions.json` | Elasticsearch versions the connector was tested against |
-| `frontend/junit.xml`, `frontend/output.txt`, `frontend/exit_code.txt` | frontend unit tests (vitest) |
+| `frontend/junit.xml`, `frontend/output.txt`, `frontend/static_checks.txt`, `frontend/exit_code.txt` | frontend unit tests (Vitest) and typecheck/lint/format |
 
 ## Reviewing a run (agent)
 
