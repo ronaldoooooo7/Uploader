@@ -21,6 +21,9 @@ from minio.minioadmin import MinioAdmin
 
 logger = logging.getLogger(__name__)
 
+# Admin (capacity) calls: retry once on a dropped/stale connection, never wait long.
+ADMIN_RETRY = urllib3.Retry(total=2, connect=1, read=1, status=0, redirect=0, backoff_factor=0.1)
+
 
 class StorageError(Exception):
     """MinIO is unreachable or returned an unexpected error."""
@@ -105,10 +108,13 @@ class MinioStorage:
         self.client = Minio(
             host, access_key=access_key, secret_key=secret_key, secure=secure, region=region, http_client=http
         )
-        # Capacity is asked on every upload start and dashboard refresh: fail fast, no retries.
+        # Capacity is asked on every upload start and dashboard refresh: short timeouts, but one quick
+        # retry on a broken connection. MinIO closes idle keep-alive connections after a few seconds;
+        # with no retry at all the next call failed on that dead pooled connection and the dashboard
+        # showed "storage not reachable" much of the time (owner's report, 2026-11-09).
         admin_http = urllib3.PoolManager(
             timeout=urllib3.Timeout(connect=min(cfg["CONNECT_TIMEOUT_SECONDS"], 3), read=10),
-            retries=False,
+            retries=ADMIN_RETRY,
             maxsize=2,
         )
         self.admin = MinioAdmin(

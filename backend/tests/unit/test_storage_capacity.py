@@ -49,3 +49,19 @@ def test_offline_drives_are_ignored():
 def test_no_capacity_is_an_error():
     with pytest.raises(StorageError):
         parse_capacity({"servers": [{"drives": []}]})
+
+
+def test_admin_calls_retry_a_dropped_connection():
+    """Owner's report 2026-11-09: with retries=False the capacity call failed on connections MinIO had
+    already closed (idle keep-alive), so the dashboard often said "storage not reachable"."""
+    from uploads.storage import MinioStorage
+
+    storage = MinioStorage(
+        {
+            "ACCESS_KEY": "a", "SECRET_KEY": "b", "BUCKET": "x", "REGION": "us-east-1",
+            "ENDPOINT": "http://minio:9000", "PUBLIC_ENDPOINT": "",
+            "CONNECT_TIMEOUT_SECONDS": 5, "READ_TIMEOUT_SECONDS": 60,
+        }
+    )
+    retries = storage.admin._http.connection_pool_kw["retries"]
+    assert retries.connect >= 1 and retries.read >= 1 and retries.total >= 2

@@ -3,7 +3,7 @@ import { Alert, Button, Form, Input, InputNumber, Modal, Select, Typography, Upl
 import { useState } from "react";
 
 import { describeError } from "@/lib/api-error";
-import { formatBytes } from "@/utils/format";
+import { formatBytes, SEP } from "@/utils/format";
 
 import { startUpload } from "../utils/upload-runner";
 
@@ -93,7 +93,8 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
             <Typography.Text strong>{file.name}</Typography.Text>
             <br />
             <Typography.Text type="secondary">
-              {formatBytes(file.size)} · click to choose another file
+              {formatBytes(file.size)}
+              {SEP}click to choose another file
             </Typography.Text>
           </>
         ) : (
@@ -109,7 +110,7 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
         </Form.Item>
         <Form.Item
           name="priority"
-          label="Read priority (0–10, 10 is read first)"
+          label="Read priority (0-10, 10 is read first)"
           rules={[{ required: true, message: "Choose a priority between 0 and 10" }]}
         >
           <InputNumber min={0} max={10} precision={0} style={{ width: "100%" }} />
@@ -117,7 +118,7 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
       </Form>
       <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
         Keep this browser tab open while the file uploads. If it closes, pick the same file again with
-        “Resume” in the history to continue where it stopped.
+        "Resume" in the history to continue where it stopped.
       </Typography.Paragraph>
     </Modal>
   );

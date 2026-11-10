@@ -3,7 +3,7 @@ import { Card, Col, Progress, Row, Statistic, Tooltip, Typography } from "antd";
 import type { ReactNode } from "react";
 
 import type { Stats } from "@/types/api";
-import { formatBytes, formatNumber } from "@/utils/format";
+import { formatBytes, formatNumber, SEP } from "@/utils/format";
 
 import { useStats } from "../api/get-stats";
 
@@ -49,7 +49,7 @@ export function SummaryCardsView({ stats, loading }: { stats: Stats | null; load
       <SummaryCard title="Uploads in progress" loading={loading}>
         <Statistic value={stats?.uploads.slots_in_use ?? 0} suffix={`/ ${stats?.uploads.slots_max ?? 0}`} />
         <Typography.Text type="secondary">
-          {formatBytes(stats?.uploads.pending_bytes ?? 0)} still to upload ·{" "}
+          {formatBytes(stats?.uploads.pending_bytes ?? 0)} still to upload{SEP}
           {formatNumber(stats?.files.paused)} paused
         </Typography.Text>
       </SummaryCard>
@@ -63,7 +63,8 @@ export function SummaryCardsView({ stats, loading }: { stats: Stats | null; load
               {current.display_name}
             </Typography.Text>
             <Typography.Text type="secondary">
-              {formatNumber(current.lines_read)} lines read · {formatNumber(current.lines_accepted)} accepted
+              {formatNumber(current.lines_read)} lines read{SEP}
+              {formatNumber(current.lines_accepted)} accepted
             </Typography.Text>
             {current.reader_error && (
               <Tooltip title={current.reader_error}>
@@ -80,8 +81,8 @@ export function SummaryCardsView({ stats, loading }: { stats: Stats | null; load
       <SummaryCard title="Read" loading={loading}>
         <Statistic value={stats?.files.read_done ?? 0} suffix="files" />
         <Typography.Text type="secondary">
-          {formatNumber(stats?.reading.lines_read)} lines · {formatNumber(stats?.reading.lines_accepted)}{" "}
-          accepted
+          {formatNumber(stats?.reading.lines_read)} lines{SEP}
+          {formatNumber(stats?.reading.lines_accepted)} accepted
         </Typography.Text>
       </SummaryCard>
     </Row>

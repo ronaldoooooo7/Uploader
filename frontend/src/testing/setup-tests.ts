@@ -27,6 +27,7 @@ if (typeof window !== "undefined") {
 }
 
 afterEach(() => {
+  if (typeof window === "undefined") return; // node-environment tests (e.g. source checks)
   cleanup();
   window.localStorage.clear();
 });

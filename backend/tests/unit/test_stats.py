@@ -83,3 +83,18 @@ def test_capacity_is_cached(auth_api, storage, settings):
 
 def test_stats_need_login(api):
     assert api.get(URL).status_code == 401
+
+
+def test_storage_error_names_the_reason(auth_api, storage):
+    storage.fail.add("capacity")
+    assert "(fake failure in capacity)" in auth_api.get(URL).json()["storage_error"]
+
+
+def test_failure_is_cached_only_briefly(auth_api, storage, settings, monkeypatch):
+    settings.STATS_STORAGE_CACHE_SECONDS = 30
+    storage.fail.add("capacity")
+    timeouts = []
+    real_set = cache.set
+    monkeypatch.setattr(cache, "set", lambda key, value, timeout=None: (timeouts.append(timeout), real_set(key, value, timeout)))
+    auth_api.get(URL)
+    assert timeouts == [10]  # a dead MinIO is asked again after 10 s, not 30

@@ -66,7 +66,7 @@ export function EditUploadModal({ upload, onClose }: EditUploadModalProps) {
         </Form.Item>
         <Form.Item
           name="priority"
-          label="Read priority (0–10)"
+          label="Read priority (0-10)"
           rules={[{ required: true, message: "Choose a priority between 0 and 10" }]}
         >
           <InputNumber min={0} max={10} precision={0} style={{ width: "100%" }} />

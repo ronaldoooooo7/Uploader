@@ -41,7 +41,7 @@ function run(file: File, upload: Upload, done: StoredPart[], config: ClientConfi
       parallel: env.UPLOAD_PARALLEL_PARTS,
       onProgress: (uploadedBytes) => update(upload.id, { uploadedBytes }),
       onRetry: (error, attempt) =>
-        update(upload.id, { error: `${describeError(error)} Retrying (attempt ${attempt})…` }),
+        update(upload.id, { error: `${describeError(error)} Retrying (attempt ${attempt})\u2026` }),
       onPartDone: () => {
         if (useUploadJobs.getState().jobs[upload.id]?.error) update(upload.id, { error: "" });
       },

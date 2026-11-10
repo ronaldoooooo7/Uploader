@@ -44,6 +44,21 @@ def test_capacity_is_reported(real_storage, save_result):
     assert 0 < capacity.free_bytes <= capacity.total_bytes
 
 
+def test_capacity_survives_idle_connections(real_storage, auth_api, settings):
+    """Owner's report 2026-11-09: after MinIO closed an idle keep-alive connection, the next capacity
+    call failed. Ask, wait longer than MinIO's idle timeout, ask again - both must work."""
+    import time
+
+    settings.STATS_STORAGE_CACHE_SECONDS = 0
+    assert real_storage.capacity().total_bytes > 0
+    time.sleep(8)
+    assert real_storage.capacity().total_bytes > 0
+    for _ in range(2):
+        body = auth_api.get("/api/stats/").json()
+        assert body["storage"] is not None, body["storage_error"]
+        time.sleep(8)
+
+
 def test_presigned_urls_use_the_public_endpoint(auth_api, real_storage):
     upload_id = start(auth_api).json()["upload"]["id"]
     resp = auth_api.post(f"/api/uploads/{upload_id}/parts/", {"part_numbers": [1]}, format="json")

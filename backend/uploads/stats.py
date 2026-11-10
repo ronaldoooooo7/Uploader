@@ -26,9 +26,13 @@ def _capacity():
         capacity = get_storage().capacity()
     except StorageError as exc:
         logger.warning("Storage capacity not available: %s", exc)
-        error = "The file storage is not reachable right now."
-        if settings.STATS_STORAGE_CACHE_SECONDS > 0:  # do not ask a dead MinIO on every refresh
-            cache.set(CAPACITY_CACHE_KEY, {"error": error}, settings.STATS_STORAGE_CACHE_SECONDS)
+        reason = str(exc).split(":", 1)[0][:60]  # e.g. "MaxRetryError" / "S3Error" - no secrets
+        error = f"The file storage is not reachable right now ({reason})." if reason else (
+            "The file storage is not reachable right now."
+        )
+        if settings.STATS_STORAGE_CACHE_SECONDS > 0:  # do not ask a dead MinIO on every refresh,
+            # but retry soon: a failure is kept for at most 10 s
+            cache.set(CAPACITY_CACHE_KEY, {"error": error}, min(settings.STATS_STORAGE_CACHE_SECONDS, 10))
         return None, error
     used = capacity.total_bytes - capacity.free_bytes
     data = {

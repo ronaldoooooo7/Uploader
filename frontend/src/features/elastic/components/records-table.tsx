@@ -22,7 +22,7 @@ export function RecordsTable() {
         title: column.label,
         dataIndex: column.key,
         key: column.key,
-        render: (value: ElasticValue) => (value === null || value === undefined ? "—" : String(value)),
+        render: (value: ElasticValue) => (value === null || value === undefined ? "\u2014" : String(value)),
       })),
     [data?.columns],
   );

@@ -2,7 +2,7 @@ import { WarningOutlined } from "@ant-design/icons";
 import { Flex, Progress, Space, Tag, Typography } from "antd";
 
 import type { Upload } from "@/types/api";
-import { formatBytes, formatDuration } from "@/utils/format";
+import { formatBytes, formatDuration, SEP } from "@/utils/format";
 
 import { isRunning, type UploadJob } from "../stores/upload-jobs";
 
@@ -48,11 +48,12 @@ export function UploadStatusCell({ upload, job }: { upload: Upload; job?: Upload
             aria-label={`${percent}% uploaded`}
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {formatBytes(uploaded)} of {formatBytes(upload.size_bytes)} ·{" "}
+            {formatBytes(uploaded)} of {formatBytes(upload.size_bytes)}
+            {SEP}
             {formatBytes(upload.size_bytes - uploaded)} left
             {upload.state === "uploading" &&
               upload.estimated_seconds_left !== null &&
-              ` · ~${formatDuration(upload.estimated_seconds_left)}`}
+              ` \u00b7 ~${formatDuration(upload.estimated_seconds_left)}`}
           </Typography.Text>
         </>
       )}

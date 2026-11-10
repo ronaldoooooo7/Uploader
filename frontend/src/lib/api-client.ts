@@ -1,5 +1,5 @@
 // The single pre-configured HTTP client for the backend (bulletproof-react API layer).
-// Base URL comes from config (VITE_API_URL) — no endpoint host is hard-coded anywhere.
+// Base URL comes from config (VITE_API_URL) - no endpoint host is hard-coded anywhere.
 import Axios, { type AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from "axios";
 
 import { env } from "@/config/env";

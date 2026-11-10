@@ -62,7 +62,7 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
     if (!file || !upload) return;
     try {
       await resumeUpload(upload, file);
-      message.success(`Resuming “${upload.display_name}”`);
+      message.success(`Resuming "${upload.display_name}"`);
     } catch (error) {
       message.error(describeError(error), 8);
     }
@@ -87,7 +87,7 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
     {
       title: "Tags",
       dataIndex: "tags",
-      render: (tags: string[]) => (tags.length ? tags.map((tag) => <Tag key={tag}>{tag}</Tag>) : "—"),
+      render: (tags: string[]) => (tags.length ? tags.map((tag) => <Tag key={tag}>{tag}</Tag>) : "\u2014"),
     },
     { title: "Priority", dataIndex: "priority", width: 80, align: "center" },
     {
@@ -96,7 +96,7 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
       render: (_, upload) => <UploadStatusCell upload={upload} job={jobs[upload.id]} />,
     },
     { title: "Reading", key: "reading", render: (_, upload) => <ReadingStatusCell upload={upload} /> },
-    { title: "Uploaded by", dataIndex: "created_by", render: (value: string | null) => value ?? "—" },
+    { title: "Uploaded by", dataIndex: "created_by", render: (value: string | null) => value ?? "\u2014" },
     { title: "Started", dataIndex: "created_at", render: (value: string) => formatDate(value), width: 140 },
     {
       title: <VisuallyHidden>Actions</VisuallyHidden>,

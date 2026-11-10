@@ -4,6 +4,63 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-09 — Run 7 reviewed — Storage card "not reachable" fixed
+
+### Tests
+- Run 7: backend 212/212, frontend 41/41, overall exit code **0** — the Prettier fix works.
+
+### Found
+- Owner's screenshot of the real system: uploads now complete (5 files stored), but the Storage card
+  shows "The file storage is not reachable right now". It worked before the D40 change, which made
+  the MinIO admin (capacity) client fail fast with `retries=False`. MinIO closes idle keep-alive
+  connections after a few seconds; the next capacity call then failed on the dead pooled connection
+  instead of reconnecting, and the failure was cached for 30 s — so the card was wrong much of the time.
+
+### Fixed
+- `uploads/storage.py`: admin client `ADMIN_RETRY` = 1 connect + 1 read retry, no backoff wait, same
+  short timeouts.
+- `uploads/stats.py`: a failure is cached for at most 10 s; the message names the reason
+  (e.g. "(MaxRetryError)") so a screenshot is enough to diagnose next time.
+- Tests: unit (retry config, reason in message, 10 s failure cache) and integration
+  `test_capacity_survives_idle_connections` (two capacity calls and two stats calls 8 s apart).
+
+### Tests (weak machine)
+- Backend unit: 178 passed. Integration test runs only on the strong machine (run 8).
+
+### Next
+- Owner: rebuild (`docker compose up -d --build`) and check the Storage card stays filled; run 8.
+  If it still fails, send `docker compose logs backend | grep "Storage capacity"`.
+- Still open: OQ-8, OQ-11.
+
+---
+
+## 2026-11-09 — Strong-machine run 5 reviewed — Prettier fix
+
+### Tests
+- Run 5 (`test_results5.zip`): backend **212/212**, frontend tests **40/40** passed; the reader
+  status call now carries `{"file_ids": [...]}` (verified against the mock reader); Swagger through
+  nginx and CORS for `localhost`, `127.0.0.1` and an IP origin passed.
+- Overall exit code 1: `prettier --check` in the container flagged
+  `src/features/dashboard/components/summary-cards.tsx`, although the same check passes on Windows.
+
+### Fixed
+- Cause: two 109-110 character lines contained the middle dot, an "ambiguous width" character that
+  Prettier measured differently in the Linux container, so the wrapping differed.
+- Frontend source is now ASCII-only: `SEP` constant in `utils/format.ts` for the separator in JSX,
+  unicode escapes inside strings, plain `-` and `"` instead of en dash / curly quotes in labels and
+  messages. Rendered text is unchanged.
+- New test `src/testing/source-is-ascii.test.ts` fails on any non-ASCII character in `src/`
+  (verified it catches one); the test setup skips DOM cleanup in node-environment tests.
+
+### Tests (weak machine)
+- `npm run check` (typecheck, ESLint, Prettier, 41 tests in 8 files) passes; build OK.
+
+### Next
+- Owner runs the test stack again (run 6, expected overall exit code 0) and the manual upload check.
+- Still open: OQ-8 (MinIO image), OQ-11 (status call POST vs GET).
+
+---
+
 ## 2026-11-09 — Frontend rewrite, reader status input, docs merged
 
 Owner's requests: rewrite the frontend with the senior-frontend skill and the bulletproof-react
