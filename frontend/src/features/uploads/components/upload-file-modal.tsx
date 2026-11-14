@@ -112,6 +112,7 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
           name="priority"
           label="Read priority (0-10, 10 is read first)"
           rules={[{ required: true, message: "Choose a priority between 0 and 10" }]}
+          initialValue={1}
         >
           <InputNumber min={0} max={10} precision={0} style={{ width: "100%" }} />
         </Form.Item>

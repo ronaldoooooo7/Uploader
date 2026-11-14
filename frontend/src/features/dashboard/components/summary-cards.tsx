@@ -10,7 +10,13 @@ import { useStats } from "../api/get-stats";
 function SummaryCard({ title, loading, children }: { title: string; loading: boolean; children: ReactNode }) {
   return (
     <Col xs={24} sm={12} xl={4}>
-      <Card loading={loading} size="small" title={title}>
+      <Card 
+        loading={loading} 
+        size="small" 
+        title={title}
+        style={{ height: "100%", display: "flex", flexDirection: "column" }}
+        styles={{ body: { flex: 1 } }}
+      >
         {children}
       </Card>
     </Col>

@@ -37,6 +37,8 @@ export interface ClientConfig {
   heartbeat_seconds: number;
   part_url_expiry_seconds: number;
   max_part_urls_per_request: number;
+  /** Accepted extensions without the dot (lowercase); null/absent = any file type is allowed. */
+  allowed_extensions?: string[] | null;
 }
 
 export interface Page<T> {

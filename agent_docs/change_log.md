@@ -4,6 +4,49 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-14 — UPLOAD_ALLOWED_EXTENSIONS: reject unwanted file types
+
+### Added
+- New `.env` key `UPLOAD_ALLOWED_EXTENSIONS` (comma-separated extensions, dot optional,
+  case-insensitive; **empty = accept any file** — the default). Added to `.env` and
+  `.env.example` with a comment and `settings.py` (`UPLOADS["ALLOWED_EXTENSIONS"]`;
+  normalization to lowercase/no-dot happens in `services.allowed_extensions`, so tests and
+  fixtures can pass raw values).
+- `uploads/errors.py`: `FileTypeNotAllowed` — HTTP 415, stable code `file_type_not_allowed`,
+  `allowed` list in the response. Checked in `services.start_upload` **before** creating the
+  multipart (no orphan S3 upload, no slot taken).
+- `client_config` now returns `allowed_extensions` (null = any) — exposed in
+  `ClientConfigSerializer` (type-hinted for drf-spectacular) and in the frontend
+  `ClientConfig` type (optional, so old backends still pass); 415 documented in the OpenAPI
+  responses of `POST /api/uploads/`.
+- Frontend: `describeError` case `file_type_not_allowed` → "Files of this type are not
+  accepted. Accepted: .txt, .zip." (shown as the modal's error banner, like 429/507).
+- Tests: `UNIT_UPLOADS` gained `ALLOWED_EXTENSIONS: []`; `test_start_upload.py` gained
+  `test_allowed_extensions_default_accepts_any` + parametrized `test_allowed_extensions_filter`
+  (case-insensitive, dot-prefixed setting, missing-extension cases).
+
+### Tests
+- backend unit: **185/185 passed** on the weak machine (local PostgreSQL).
+- Live check on :8000 with `UPLOAD_ALLOWED_EXTENSIONS=txt,zip`: `notes.txt` → 201 with
+  `client_config.allowed_extensions: ["txt","zip"]`; `movie.mp4` and `README` (no dot) →
+  415 `file_type_not_allowed`. Test row cleaned (multipart aborted, row deleted, 0 active).
+- frontend (main worktree): tsc/eslint/prettier clean, 41/41 vitest.
+
+### State of the repo (important)
+- Work landed in the **`main`** worktree as uncommitted changes (the owner moved branches
+  between sessions). The 2026-11-10/11 entries and the test-branch modal work live in
+  `stash@{0}` ("On test: docs") on branch `test` — do not drop that stash.
+- `backend/.venv` quirk: a stray Python 3.14 (with its own `pip`) was mixed into the 3.12
+  venv; test deps had to be installed with `.venv/bin/python3.12 -m pip` (done). The stray
+  3.14 entries under `.venv/bin` remain (harmless, noted).
+
+### Next
+- Owner to fill `UPLOAD_ALLOWED_EXTENSIONS` in `.env` when they want a real list
+  (e.g. `txt,csv,zip`) and restart the backend.
+- Nothing committed (R9) — owner to say when/where to commit this feature.
+
+---
+
 ## 2026-11-09 — Run 7 reviewed — Storage card "not reachable" fixed
 
 ### Tests

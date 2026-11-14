@@ -29,6 +29,12 @@ class FileTooLarge(ApiError):
     default_detail = "The file is larger than the storage can accept in one object."
 
 
+class FileTypeNotAllowed(ApiError):
+    status_code = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+    default_code = "file_type_not_allowed"
+    default_detail = "Files of this type are not accepted."
+
+
 class InvalidPartNumbers(ApiError):
     status_code = status.HTTP_400_BAD_REQUEST
     default_code = "invalid_part_numbers"

@@ -149,3 +149,29 @@ def test_too_large_file(auth_api, upload_settings):
     resp = start(auth_api, size=5 * GIB * 10_000 + 1)
     assert resp.status_code == 400
     assert resp.json()["code"] == "file_too_large"
+
+
+def test_allowed_extensions_default_accepts_any(auth_api):
+    resp = start(auth_api)
+    assert resp.status_code == 201
+    assert resp.json()["client_config"]["allowed_extensions"] is None
+
+
+@pytest.mark.parametrize("filename, allowed, ok", [
+    ("report.txt", ["txt", "zip"], True),
+    ("report.TXT", ["txt"], True),          # case-insensitive
+    ("report.txt", [".txt"], True),         # dot is stripped from the setting
+    ("archive.zip", ["txt", "zip"], True),
+    ("movie.mp4", ["txt", "zip"], False),
+    ("noextension", ["txt", "zip"], False),  # no dot -> no extension -> refused
+])
+def test_allowed_extensions_filter(auth_api, upload_settings, filename, allowed, ok):
+    upload_settings(ALLOWED_EXTENSIONS=allowed)
+    resp = start(auth_api, filename=filename)
+    if ok:
+        assert resp.status_code == 201, resp.json()
+    else:
+        assert resp.status_code == 415
+        body = resp.json()
+        assert body["code"] == "file_type_not_allowed"
+        assert body["allowed"] == [e.lstrip(".").lower() for e in allowed]

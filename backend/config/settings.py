@@ -178,6 +178,8 @@ UPLOADS = {
     "EXPIRY_DAYS": env_int("UPLOAD_EXPIRY_DAYS", 7),
     "PART_URL_EXPIRY_MINUTES": env_int("UPLOAD_PART_URL_EXPIRY_MINUTES", 60),
     "HEARTBEAT_SECONDS": env_int("UPLOAD_HEARTBEAT_SECONDS", 60),
+    # Accepted file extensions; empty = accept any file (normalized in services.allowed_extensions).
+    "ALLOWED_EXTENSIONS": env_list("UPLOAD_ALLOWED_EXTENSIONS", []),
     "MAX_PART_URLS_PER_REQUEST": 100,
     "STORAGE_CHECK_ENABLED": env_bool("STORAGE_CHECK_ENABLED", True),
     "STORAGE_SAFETY_MARGIN_PERCENT": env_float("STORAGE_SAFETY_MARGIN_PERCENT", 5),

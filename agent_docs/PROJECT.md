@@ -52,7 +52,7 @@ The Uploader is a small part of a larger system whose other services are not bui
 
 | ID | Feature |
 |----|---------|
-| F-UP-1 | Files of **any size** (1 TB and more expected) and **any type** can be uploaded over a slow network; an upload may take hours or days. Per-object ceiling is the S3 limit ≈ 48 TiB (10 000 parts × 5 GiB). |
+| F-UP-1 | Files of **any size** (1 TB and more expected) and of any **allowed** type (F-UP-9) can be uploaded over a slow network; an upload may take hours or days. Per-object ceiling is the S3 limit ≈ 48 TiB (10 000 parts × 5 GiB). |
 | F-UP-2 | File bytes go **straight from the browser to MinIO** in parts (S3 multipart, presigned URLs). Django only handles short API calls, so the system stays up during long uploads. |
 | F-UP-3 | At most `MAX_CONCURRENT_UPLOADS` (default **3**) uploads run at the same time in the **whole system**. One more → HTTP 429 `upload_slots_full` ("you cannot upload right now"). Only uploads in state `uploading` hold a slot. |
 | F-UP-4 | Before an upload starts **and** before it resumes, the backend checks that MinIO has enough free space: `free − bytes still to come of all unfinished uploads − STORAGE_SAFETY_MARGIN_PERCENT of capacity ≥ bytes still to upload`. Not enough → HTTP 507 `insufficient_storage`. |
@@ -60,6 +60,7 @@ The Uploader is a small part of a larger system whose other services are not bui
 | F-UP-6 | Name, tags and priority can be edited **only while the file has not been handed to the reader** (`uploading`, `paused`, `queued`). A file being read or already read cannot be changed. There is no delete. |
 | F-UP-7 | An upload with no activity (heartbeat or part request) for `UPLOAD_STALL_TIMEOUT_MINUTES` (30) becomes `paused` and frees its slot. The user resumes it by **picking the same file again** (matched by name + size + last-modified); resuming needs a free slot and free space. Uploading only runs while the browser tab is open. |
 | F-UP-8 | An unfinished upload with **no activity** for `UPLOAD_EXPIRY_DAYS` (7) is aborted in MinIO and becomes `expired` (inactivity, not age: a 1 TB upload may legitimately run longer than 7 days). |
+| F-UP-9 | Accepted file **types** are limited by `UPLOAD_ALLOWED_EXTENSIONS` (comma-separated extensions, dot optional, case-insensitive). **Empty = accept any type** (the default). A disallowed type is refused at `POST /api/uploads/` with HTTP 415 `file_type_not_allowed` (+ the `allowed` list), before any multipart is created. The client learns the list from `client_config.allowed_extensions` (null = any). Owner request, 2026-11-14. |
 
 ### 3.2 Upload history page
 
@@ -247,6 +248,7 @@ reader                         uploader                              reader stat
 | D41 | Swagger with drf-spectacular + sidecar (F-DOC-1). | owner request, 2026-11-08 |
 | D42 | Reader status API receives `{"file_ids": [...]}` (the `reading` IDs) as `POST` JSON (§4.2). Method POST chosen by the agent — a list in a JSON body; GET with query parameters would also work (open question OQ-11). | owner request, 2026-11-09 |
 | D43 | Frontend rewritten (R16, F-UI-2/3): bulletproof-react layout, axios + @tanstack/react-query, zustand for the upload-job store, ESLint (typescript-eslint, react-hooks, import-x restricted paths, check-file kebab-case) + Prettier, Vitest + Testing Library (jsdom). Ant Design kept (D14) instead of the skill's Tailwind; axios kept although the skill prefers `fetch` (owner's explicit choice). | owner request, 2026-11-09 |
+| D44 | File-type filter by **extension** (not MIME type), enforced in the backend at start only; the frontend shows the server's 415 message and learns the accepted list from `client_config`. Extension = text after the last dot, case-insensitive; dot in the setting optional. | agent default for F-UP-9 (owner request 2026-11-14), owner approved by silence of correction |
 
 ---
 

@@ -9,6 +9,12 @@ class ClientConfigSerializer(serializers.Serializer):
     heartbeat_seconds = serializers.IntegerField(help_text="Send POST progress/ this often while uploading.")
     part_url_expiry_seconds = serializers.IntegerField()
     max_part_urls_per_request = serializers.IntegerField()
+    allowed_extensions = serializers.SerializerMethodField(
+        help_text="Accepted extensions (no dot, lowercase); null = any file is accepted."
+    )
+
+    def get_allowed_extensions(self, obj) -> list[str] | None:
+        return obj.get("allowed_extensions")
 
 
 class StartUploadResponseSerializer(serializers.Serializer):

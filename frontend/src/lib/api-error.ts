@@ -45,6 +45,14 @@ export function describeError(error: unknown): string {
       return `You cannot upload right now: ${String(error.data.max_concurrent_uploads ?? 3)} uploads are already running. Please try again later.`;
     case "insufficient_storage":
       return "There is not enough free space in storage for this file.";
+    case "file_type_not_allowed": {
+      const allowed = Array.isArray(error.data.allowed)
+        ? error.data.allowed.map((e) => `.${e}`).join(", ")
+        : "";
+      return allowed
+        ? `Files of this type are not accepted. Accepted: ${allowed}.`
+        : "Files of this type are not accepted.";
+    }
     case "file_mismatch":
       return "This is not the same file (name, size or modification time differ). Select the original file.";
     case "upload_expired":

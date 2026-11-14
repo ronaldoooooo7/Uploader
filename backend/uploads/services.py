@@ -90,16 +90,34 @@ def check_free_space(needed_bytes, exclude_id=None):
         )
 
 
+def allowed_extensions():
+    """Accepted extensions (no dot, lowercase), or None when any file type is allowed."""
+    allowed = [e.lstrip(".").lower() for e in _cfg("ALLOWED_EXTENSIONS")]
+    return allowed or None
+
+
+def check_allowed_extension(filename):
+    """Refuse a file whose extension is not in UPLOAD_ALLOWED_EXTENSIONS (empty = allow all)."""
+    allowed = allowed_extensions()
+    if allowed is None:
+        return
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext not in allowed:
+        raise errors.FileTypeNotAllowed(extra={"allowed": allowed})
+
+
 def client_config():
     return {
         "heartbeat_seconds": _cfg("HEARTBEAT_SECONDS"),
         "part_url_expiry_seconds": _cfg("PART_URL_EXPIRY_MINUTES") * 60,
         "max_part_urls_per_request": _cfg("MAX_PART_URLS_PER_REQUEST"),
+        "allowed_extensions": allowed_extensions(),
     }
 
 
 # ---------------------------------------------------------------- upload flow
 def start_upload(user, *, filename, size, last_modified, priority, tags=(), display_name="", content_type=""):
+    check_allowed_extension(filename)
     part_size, total_parts = plan_parts(size)
     now = timezone.now()
     file_id = uuid.uuid4()
