@@ -38,8 +38,8 @@ def test_part_urls_are_signed_per_part_and_touch_activity(auth_api, upload):
 
 
 def test_part_urls_follow_the_host_the_user_opened(auth_api, upload, settings):
-    """D40: no MINIO_PUBLIC_ENDPOINT -> same host name as the UI, MinIO API port."""
-    settings.MINIO = {**settings.MINIO, "PUBLIC_ENDPOINT": "", "PUBLIC_PORT": 9000}
+    """D40: no MINIO_PUBLIC_ENDPOINT -> same host name as the UI, MinIO API port (direct mode)."""
+    settings.MINIO = {**settings.MINIO, "PUBLIC_ENDPOINT": "", "PUBLIC_PORT": 9000, "SAME_ORIGIN_BROWSER": False}
     for host, expected in (("127.0.0.1:8080", "http://127.0.0.1:9000/"), ("localhost", "http://localhost:9000/")):
         resp = auth_api.post(url(upload, "parts"), {"part_numbers": [1]}, format="json", HTTP_HOST=host)
         assert resp.json()["parts"][0]["url"].startswith(expected)
@@ -54,9 +54,36 @@ def test_configured_public_endpoint_wins(auth_api, upload, settings):
 def test_browser_endpoint_with_ipv6_host(settings, rf):
     from uploads.services import browser_minio_endpoint
 
-    settings.MINIO = {**settings.MINIO, "PUBLIC_ENDPOINT": "", "PUBLIC_PORT": 9000}
+    settings.MINIO = {**settings.MINIO, "PUBLIC_ENDPOINT": "", "PUBLIC_PORT": 9000, "SAME_ORIGIN_BROWSER": False}
     settings.ALLOWED_HOSTS = ["*"]
     assert browser_minio_endpoint(rf.get("/", HTTP_HOST="[::1]:8080")) == "http://[::1]:9000"
+
+
+def test_same_origin_browser_mode_signs_the_ui_origin(auth_api, upload, settings):
+    """D45: the signed part URLs point at the UI's own origin (host:port unchanged)."""
+    settings.MINIO = {
+        **settings.MINIO,
+        "PUBLIC_ENDPOINT": "",
+        "PUBLIC_PORT": 9000,
+        "SAME_ORIGIN_BROWSER": True,
+    }
+    for host, expected in (
+        ("127.0.0.1:8080", "http://127.0.0.1:8080/"),
+        ("localhost:8080", "http://localhost:8080/"),
+    ):
+        resp = auth_api.post(url(upload, "parts"), {"part_numbers": [1]}, format="json", HTTP_HOST=host)
+        assert resp.json()["parts"][0]["url"].startswith(expected)
+
+
+def test_configured_public_endpoint_wins_over_same_origin(auth_api, upload, settings):
+    settings.MINIO = {
+        **settings.MINIO,
+        "PUBLIC_ENDPOINT": "http://files.internal:9100",
+        "PUBLIC_PORT": 9000,
+        "SAME_ORIGIN_BROWSER": True,
+    }
+    resp = auth_api.post(url(upload, "parts"), {"part_numbers": [1]}, format="json", HTTP_HOST="127.0.0.1:8080")
+    assert resp.json()["parts"][0]["url"].startswith("http://files.internal:9100/")
 
 
 @pytest.mark.parametrize("numbers", [[0], [4], [1, 1]])

@@ -1,6 +1,6 @@
 import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api-error";
 import { renderWithProviders } from "@/testing/test-utils";
@@ -16,11 +16,19 @@ function pickFile(name = "data.csv") {
 }
 
 describe("UploadFileModal", () => {
-  it("requires a priority", async () => {
+  beforeEach(() => {
+    startUpload.mockClear();
+  });
+
+  it("starts with the default priority 1 (no input needed)", async () => {
+    startUpload.mockResolvedValueOnce({});
     renderWithProviders(<UploadFileModal open onClose={vi.fn()} onStarted={vi.fn()} />);
+    pickFile();
+    expect(screen.getByRole("spinbutton")).toHaveValue("1");
     await userEvent.click(screen.getByRole("button", { name: /start upload/i }));
-    expect(await screen.findByText("Choose a priority between 0 and 10")).toBeInTheDocument();
-    expect(startUpload).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(startUpload).toHaveBeenCalled());
+    const [, meta] = startUpload.mock.calls.at(-1)!;
+    expect(meta.priority).toBe(1);
   });
 
   it("shows why the server refused the upload", async () => {
@@ -29,6 +37,7 @@ describe("UploadFileModal", () => {
     );
     renderWithProviders(<UploadFileModal open onClose={vi.fn()} onStarted={vi.fn()} />);
     pickFile();
+    await userEvent.clear(screen.getByRole("spinbutton"));
     await userEvent.type(screen.getByRole("spinbutton"), "7");
     await userEvent.click(screen.getByRole("button", { name: /start upload/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("3 uploads are already running");
@@ -40,6 +49,7 @@ describe("UploadFileModal", () => {
     renderWithProviders(<UploadFileModal open onClose={vi.fn()} onStarted={onStarted} />);
     pickFile("report.csv");
     await userEvent.type(screen.getByLabelText("Name (optional)"), "Monthly report");
+    await userEvent.clear(screen.getByRole("spinbutton"));
     await userEvent.type(screen.getByRole("spinbutton"), "10");
     await userEvent.click(screen.getByRole("button", { name: /start upload/i }));
     await vi.waitFor(() => expect(onStarted).toHaveBeenCalled());

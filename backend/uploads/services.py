@@ -173,11 +173,18 @@ def _touch_active(upload, now, **fields):
 
 
 def browser_minio_endpoint(request):
-    """MinIO address for the user's browser (D40): MINIO_PUBLIC_ENDPOINT, or else the host name the
-    user opened the UI with on MINIO_API_PORT (works for localhost, 127.0.0.1 and the server IP)."""
+    """Address the user's BROWSER uses to reach MinIO (D40/D45).
+
+    MINIO_PUBLIC_ENDPOINT wins when set. Otherwise:
+    - same-origin mode (D45): the UI's own origin — the web server proxies /<bucket>/ to
+      MinIO, so the browser never shows MinIO's address or port;
+    - direct mode: the host name the user opened the UI with, on MINIO_API_PORT.
+    """
     configured = settings.MINIO["PUBLIC_ENDPOINT"]
     if configured:
         return configured
+    if settings.MINIO["SAME_ORIGIN_BROWSER"]:
+        return f"{request.scheme}://{request.get_host()}"
     domain, _port = split_domain_port(request.get_host())
     if ":" in domain and not domain.startswith("["):  # bare IPv6 literal
         domain = f"[{domain}]"

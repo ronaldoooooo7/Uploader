@@ -61,6 +61,7 @@ The Uploader is a small part of a larger system whose other services are not bui
 | F-UP-7 | An upload with no activity (heartbeat or part request) for `UPLOAD_STALL_TIMEOUT_MINUTES` (30) becomes `paused` and frees its slot. The user resumes it by **picking the same file again** (matched by name + size + last-modified); resuming needs a free slot and free space. Uploading only runs while the browser tab is open. |
 | F-UP-8 | An unfinished upload with **no activity** for `UPLOAD_EXPIRY_DAYS` (7) is aborted in MinIO and becomes `expired` (inactivity, not age: a 1 TB upload may legitimately run longer than 7 days). |
 | F-UP-9 | Accepted file **types** are limited by `UPLOAD_ALLOWED_EXTENSIONS` (comma-separated extensions, dot optional, case-insensitive). **Empty = accept any type** (the default). A disallowed type is refused at `POST /api/uploads/` with HTTP 415 `file_type_not_allowed` (+ the `allowed` list), before any multipart is created. The client learns the list from `client_config.allowed_extensions` (null = any). Owner request, 2026-11-14. |
+| F-UP-10 | **Optional same-origin file transfer** (`MINIO_SAME_ORIGIN_BROWSER=true`, D45): the presigned part-PUT URLs point at the **UI's own origin** (`http://<UI-host>:<UI-port>/<bucket>/…`) instead of MinIO's address, so the browser's network tab (F12) never shows MinIO — exactly like the API calls. The UI's web server (nginx in docker, Vite in dev) proxies `/<bucket>/…` to MinIO **without changing the path or the Host header** (both are part of the S3 signature). Side effects: MinIO's port no longer needs to be reachable from browsers, and no CORS is needed for uploads. Default `false` = direct browser→MinIO (F-UP-2). `MINIO_PUBLIC_ENDPOINT`, when set, still wins. Owner request, 2026-11-14. |
 
 ### 3.2 Upload history page
 
@@ -249,6 +250,7 @@ reader                         uploader                              reader stat
 | D42 | Reader status API receives `{"file_ids": [...]}` (the `reading` IDs) as `POST` JSON (§4.2). Method POST chosen by the agent — a list in a JSON body; GET with query parameters would also work (open question OQ-11). | owner request, 2026-11-09 |
 | D43 | Frontend rewritten (R16, F-UI-2/3): bulletproof-react layout, axios + @tanstack/react-query, zustand for the upload-job store, ESLint (typescript-eslint, react-hooks, import-x restricted paths, check-file kebab-case) + Prettier, Vitest + Testing Library (jsdom). Ant Design kept (D14) instead of the skill's Tailwind; axios kept although the skill prefers `fetch` (owner's explicit choice). | owner request, 2026-11-09 |
 | D44 | File-type filter by **extension** (not MIME type), enforced in the backend at start only; the frontend shows the server's 415 message and learns the accepted list from `client_config`. Extension = text after the last dot, case-insensitive; dot in the setting optional. | agent default for F-UP-9 (owner request 2026-11-14), owner approved by silence of correction |
+| D45 | Same-origin file transfer (F-UP-10): SigV4 binds the signature to `Host` + path, so a transparent proxy only works if the backend signs the URL with the **UI's own origin** and the proxy forwards the exact path and the original `Host` (nginx: `proxy_pass http://minio:9000;` with **no URI** + `proxy_set_header Host $http_host;`; Vite: bucket entry with `changeOrigin: false`). The dev proxy keeps the browser's original `Host` on **all** routes (mirrors nginx) so `request.get_host()` is the browser's origin. The nginx/Vite location is the **fixed path `/uploads/`** (= the bucket name; owner decision 2026-11-14: no build-time templating — `MINIO_BUCKET` in `.env` stays the setting, the location just has to be kept in sync with it). D1 is not violated: bytes still never touch Django — nginx/Vite only relay them. Verified end-to-end on the dev machine (part URL host = Vite origin, PUT through the proxy → MinIO 200, complete → `queued`). | owner request, 2026-11-14 (options A/B/C presented; A chosen) |
 
 ---
 
@@ -263,6 +265,10 @@ reader                         uploader                              reader stat
         ▲
         └── presigned GET ── Reader ──▶ backend /api/reader/new_file
 ```
+
+With `MINIO_SAME_ORIGIN_BROWSER=true` (D45, F-UP-10) the "presigned PUT" line becomes
+`Browser ──▶ nginx location /<bucket>/ ──▶ MinIO` (path + Host passed through unchanged), so the
+browser only ever shows the UI's own origin.
 
 Repo layout:
 

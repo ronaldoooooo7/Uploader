@@ -166,6 +166,11 @@ MINIO = {
     "SECRET_KEY": env_str("MINIO_ROOT_PASSWORD", ""),
     "REGION": env_str("MINIO_REGION", "us-east-1"),
     "BUCKET": env_str("MINIO_BUCKET", "uploads"),
+    # true = the browser reaches the file storage THROUGH the UI's own origin: the signed
+    # part/download URLs point at http://<UI-origin>/{BUCKET}/... and the UI's web server
+    # (nginx / Vite) proxies them to MinIO (D45). F12 then never shows MinIO's address and
+    # MinIO's port can stay closed to browsers. The proxy location must match BUCKET.
+    "SAME_ORIGIN_BROWSER": env_bool("MINIO_SAME_ORIGIN_BROWSER", False),
     "CONNECT_TIMEOUT_SECONDS": env_float("MINIO_CONNECT_TIMEOUT_SECONDS", 5),
     "READ_TIMEOUT_SECONDS": env_float("MINIO_READ_TIMEOUT_SECONDS", 60),
 }

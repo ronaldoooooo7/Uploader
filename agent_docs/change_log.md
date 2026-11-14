@@ -4,6 +4,72 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-14 — Same-origin file transfer (D45): MinIO's address hidden from F12
+
+Owner request: the browser's F12 network tab shows MinIO's address (`:9000`) for every part PUT;
+the owner wants **only** the UI origin (like the `/api` calls do). Options A/B/C were presented
+(Persian); **option A (same-origin proxy)** was chosen.
+
+### Added
+- `.env` / `.env.example`: `MINIO_SAME_ORIGIN_BROWSER` (default `false` = old direct behaviour).
+  In the owner's live `.env` it is now **`true`** (the requested behaviour).
+- `settings.py`: `MINIO["SAME_ORIGIN_BROWSER"]`.
+- `uploads/services.py` `browser_minio_endpoint(request)`: in same-origin mode the presigned
+  part-PUT URLs are signed against **the UI's own origin** (`scheme://get_host()`, port included,
+  whatever the user typed — localhost / 127.0.0.1 / server IP). `MINIO_PUBLIC_ENDPOINT` still
+  wins when set. Direct mode (flag off) is unchanged (D40).
+- `frontend/nginx.conf`: `location /uploads/` (the bucket name, kept in sync with
+  `MINIO_BUCKET` in `.env` — owner decision: fixed path, **no** build-time templating) →
+  `proxy_pass http://minio:9000;` **with no URI** (the signed path must arrive unchanged) +
+  `proxy_set_header Host $http_host;` (the signed Host is the UI origin) +
+  `client_max_body_size 0` + `proxy_request_buffering off` + long read/send timeouts.
+  Harmless when the flag is off (the signed URLs point at MinIO directly).
+- `frontend/vite.config.ts`: same `/uploads` entry for dev → `http://localhost:9000`
+  (`changeOrigin: false`). **All** proxy routes (`/api`, `/static`, `/uploads`) now use
+  `changeOrigin: false` so the dev proxy keeps the browser's original `Host` exactly like nginx —
+  previously the string shorthand made Vite rewrite Host to the backend, so
+  `request.get_host()` saw the backend host. (Direct mode is unaffected: its endpoint builder
+  takes only the host name and re-appends `MINIO_API_PORT`.)
+
+### Changed
+- `upload-file-modal.test.tsx` (main): the owner had committed `initialValue={1}` to the modal on
+  main but the **old** test file (expecting "Choose a priority" validation) remained, breaking the
+  suite. Rewritten to the intended 3 tests (default priority 1; 429 banner; metadata).
+  The updated version was also sitting in `stash@{1}` ("On test: docs").
+- `summary-cards.tsx`: Prettier-only whitespace fix (pre-existing, owner's edit) so
+  `npm run check` passes.
+
+### Docs
+- `PROJECT.md`: F-UP-10, D45, architecture note.
+- NOTE: the root-level stack docs (`NGINX.md`, `DOCKER.md`, `ROUTES.md`,
+  `UPLOADS_FEATURE.md`, `UPLOADS_TABLE.md`, `BACKEND_ENTRYPOINT.md`) written in earlier sessions
+  are **gone from the worktree** and were never committed — they are lost. Offered to the owner to
+  rewrite on request (their §3.1 "no MinIO location" and §6 sections are superseded by D45
+  anyway).
+
+### Tests
+- backend unit: **187/187 passed** (incl. 2 new same-origin tests: UI-origin signing, and
+  `MINIO_PUBLIC_ENDPOINT` winning over the flag; the two D40 direct-mode tests now pin
+  `SAME_ORIGIN_BROWSER: False` so they are independent of the live `.env`).
+- frontend: tsc / eslint / prettier clean, **41/41 vitest**.
+- Live end-to-end on the dev machine (backend runserver :8000 + Vite :8081, flag on): start
+  upload through Vite → part URL host **`http://localhost:8081/uploads/…`** (UI origin, not
+  MinIO) → real 1 MiB PUT through the Vite proxy → **MinIO 200** (signature validated with the
+  preserved Host) → complete → `queued`. Test row + MinIO objects cleaned.
+- NOT tested: the docker path (nginx location) — needs the strong machine /
+  `docker compose up --build`.
+
+### Next
+- Owner: rebuild the frontend image (`docker compose up -d --build frontend`) for the nginx
+  proxy to exist in production; `MINIO_SAME_ORIGIN_BROWSER=true` is already in `.env`.
+- Optional follow-up (owner's call): with the proxy in place, MinIO's **9000 port no longer
+  needs to be published to the host** — remove `"${MINIO_API_PORT:-9000}:9000"` from
+  `docker-compose.yml` (the real security gain; the console 9001 decision is separate, see the
+  old NGINX.md §6 analysis).
+- Root-level stack docs missing — ask the owner if they want them rewritten (D45-aware).
+
+---
+
 ## 2026-11-14 — UPLOAD_ALLOWED_EXTENSIONS: reject unwanted file types
 
 ### Added
