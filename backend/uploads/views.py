@@ -1,3 +1,9 @@
+from datetime import date
+from functools import reduce
+from operator import or_
+
+from django.db.models import F, Q
+from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
@@ -36,30 +42,122 @@ def _valid(serializer_class, request):
     return serializer.validated_data
 
 
+# Column keys the UI may sort by, mapped to queryable fields. The raw value never reaches
+# the query: an unknown key (or an invalid direction prefix) falls back to the default
+# ordering, matching the lenient handling of the `state` filter (unknown values are dropped).
+ORDERINGS = {
+    "name": "display_name",
+    "size": "size_bytes",
+    "tags": "tags",
+    "priority": "priority",
+    "state": "state",
+    "lines": "lines_read",
+    "user": "created_by__username",
+    "started": "created_at",
+}
+
+
+def _int(value):
+    """Query-param int; None when absent or not an integer (lenient, like the state filter)."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _date(value):
+    """Query-param date (YYYY-MM-DD); None when absent or malformed."""
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _apply_ordering(qs, raw):
+    key = raw[1:] if raw.startswith("-") else raw
+    if key not in ORDERINGS:
+        return qs.order_by("-created_at")
+    field = ORDERINGS[key]
+    desc = raw.startswith("-")
+    if key in ("name", "user"):
+        order = Lower(field)
+        # nulls last in BOTH directions (Postgres defaults DESC to NULLS FIRST)
+        return qs.order_by(order.desc(nulls_last=True) if desc else order.asc(nulls_last=True))
+    if key == "lines":
+        order = F(field)
+        return qs.order_by(order.desc(nulls_last=True) if desc else order.asc(nulls_last=True))
+    return qs.order_by(F(field).desc() if desc else F(field).asc())
+
+
 @extend_schema_view(
     get=extend_schema(
         tags=TAG,
         summary="Upload history (all users)",
+        description="Sorting: `ordering` is one of name, size, tags, priority, state, lines, user, "
+        "started (prefix `-` for descending; default `-started`). Unknown values are ignored. "
+        "Filters: `name` (searches display and original names), `tags` (comma-separated, matches "
+        "any), `user` (searches the uploader's username), `size_min`/`size_max` (megabytes), "
+        "`priority_min`/`priority_max` (0-10), `started_after`/`started_before` (dates YYYY-MM-DD), "
+        "`state` (comma-separated). Invalid values are ignored.",
         parameters=[
-            OpenApiParameter(
-                "state",
-                OpenApiTypes.STR,
-                description="Comma-separated states: " + ", ".join(UploadState.values),
-            )
+            OpenApiParameter("state", OpenApiTypes.STR, description="Comma-separated states: " + ", ".join(UploadState.values)),
+            OpenApiParameter("ordering", OpenApiTypes.STR, description="Sort key; prefix `-` for descending."),
+            OpenApiParameter("name", OpenApiTypes.STR, description="Case-insensitive search in display/original name."),
+            OpenApiParameter("tags", OpenApiTypes.STR, description="Comma-separated tags; rows having any of them."),
+            OpenApiParameter("user", OpenApiTypes.STR, description="Case-insensitive username search."),
+            OpenApiParameter("size_min", OpenApiTypes.INT, description="Minimum size in megabytes."),
+            OpenApiParameter("size_max", OpenApiTypes.INT, description="Maximum size in megabytes."),
+            OpenApiParameter("priority_min", OpenApiTypes.INT, description="Minimum priority (0-10)."),
+            OpenApiParameter("priority_max", OpenApiTypes.INT, description="Maximum priority (0-10)."),
+            OpenApiParameter("started_after", OpenApiTypes.STR, description="Only uploads started on/after this date."),
+            OpenApiParameter("started_before", OpenApiTypes.STR, description="Only uploads started on/before this date."),
         ],
     ),
 )
 class UploadListCreateView(generics.ListAPIView):
-    """GET: upload history of all users (D11). POST: start a new upload."""
+    """GET: upload history of all users, sortable/filterable (D11). POST: start a new upload."""
 
     serializer_class = UploadedFileSerializer
 
     def get_queryset(self):
-        qs = UploadedFile.objects.select_related("created_by").order_by("-created_at")
-        states = [s for s in self.request.query_params.get("state", "").split(",") if s]
+        params = self.request.query_params
+        qs = UploadedFile.objects.select_related("created_by")
+
+        states = [s for s in params.get("state", "").split(",") if s]
         if states:
             qs = qs.filter(state__in=[s for s in states if s in UploadState.values])
-        return qs
+
+        name = params.get("name", "").strip()
+        if name:
+            qs = qs.filter(Q(display_name__icontains=name) | Q(original_filename__icontains=name))
+
+        tags = [t.strip() for t in params.get("tags", "").split(",") if t.strip()]
+        if tags:
+            qs = qs.filter(reduce(or_, (Q(tags__icontains=t) for t in tags), Q()))
+
+        user = params.get("user", "").strip()
+        if user:
+            qs = qs.filter(created_by__username__icontains=user)
+
+        size_min, size_max = _int(params.get("size_min")), _int(params.get("size_max"))
+        if size_min is not None:
+            qs = qs.filter(size_bytes__gte=size_min * 1024 * 1024)
+        if size_max is not None:
+            qs = qs.filter(size_bytes__lte=size_max * 1024 * 1024)
+
+        priority_min, priority_max = _int(params.get("priority_min")), _int(params.get("priority_max"))
+        if priority_min is not None:
+            qs = qs.filter(priority__gte=priority_min)
+        if priority_max is not None:
+            qs = qs.filter(priority__lte=priority_max)
+
+        started_after, started_before = _date(params.get("started_after")), _date(params.get("started_before"))
+        if started_after is not None:
+            qs = qs.filter(created_at__date__gte=started_after)
+        if started_before is not None:
+            qs = qs.filter(created_at__date__lte=started_before)
+
+        return _apply_ordering(qs, params.get("ordering", "").strip())
 
     @extend_schema(
         tags=TAG,

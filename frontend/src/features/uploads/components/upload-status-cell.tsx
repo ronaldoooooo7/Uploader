@@ -1,5 +1,6 @@
 import { WarningOutlined } from "@ant-design/icons";
 import { Flex, Progress, Space, Tag, Typography } from "antd";
+import type { CSSProperties } from "react";
 
 import type { Upload } from "@/types/api";
 import { formatBytes, formatDuration, SEP } from "@/utils/format";
@@ -15,7 +16,13 @@ const STATE_COLORS: Record<Upload["state"], string> = {
   expired: "default",
 };
 
-/** Upload state + progress. Live bytes come from this tab's job, if it is sending the file. */
+/** Reserves a line that has no content (keeps the row height fixed across sorts/filters). */
+const HIDDEN: CSSProperties = { visibility: "hidden" };
+
+/**
+ * Fixed 3-line layout (status / progress / details) at a fixed width, so rows keep the same
+ * size when the table content changes (sort/filter) and the table does not jump.
+ */
 export function UploadStatusCell({ upload, job }: { upload: Upload; job?: UploadJob }) {
   const live = isRunning(job);
   const uploaded = live && job ? job.uploadedBytes : upload.uploaded_bytes;
@@ -25,43 +32,48 @@ export function UploadStatusCell({ upload, job }: { upload: Upload; job?: Upload
   const unfinished = upload.state === "uploading" || upload.state === "paused";
 
   return (
-    <Flex vertical gap={2} style={{ minWidth: 200 }}>
-      <Space size={4}>
+    <Flex vertical gap={2} style={{ width: 230 }}>
+      <Space size={4} wrap>
         <Tag color={STATE_COLORS[upload.state]}>{upload.state_label}</Tag>
         {job?.status === "error" && <Tag color="error">Stopped in this browser</Tag>}
       </Space>
-      {job?.error && (
-        <Typography.Text
-          type={job.status === "error" ? "danger" : "warning"}
-          style={{ fontSize: 12, maxWidth: 360 }}
-          role="status"
-        >
-          <WarningOutlined aria-hidden /> {job.error}
-        </Typography.Text>
-      )}
-      {unfinished && (
-        <>
-          <Progress
-            percent={percent}
-            size="small"
-            status={live ? "active" : "normal"}
-            aria-label={`${percent}% uploaded`}
-          />
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+      <Progress
+        percent={percent}
+        size="small"
+        status={live ? "active" : "normal"}
+        aria-label={`${percent}% uploaded`}
+        style={unfinished ? undefined : HIDDEN}
+      />
+      <Typography.Text
+        type={job?.error ? "danger" : "secondary"}
+        ellipsis={{ tooltip: true }}
+        style={{
+          fontSize: 12,
+          // one line only (clamped), so long details never grow the row height
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          ...(job?.error || unfinished || upload.state === "expired" ? {} : HIDDEN),
+        }}
+      >
+        {job?.error ? (
+          <>
+            <WarningOutlined aria-hidden /> {job.error}
+          </>
+        ) : unfinished ? (
+          <>
             {formatBytes(uploaded)} of {formatBytes(upload.size_bytes)}
             {SEP}
             {formatBytes(upload.size_bytes - uploaded)} left
             {upload.state === "uploading" &&
               upload.estimated_seconds_left !== null &&
               ` \u00b7 ~${formatDuration(upload.estimated_seconds_left)}`}
-          </Typography.Text>
-        </>
-      )}
-      {upload.state === "expired" && (
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          Stopped too long ago; upload the file again.
-        </Typography.Text>
-      )}
+          </>
+        ) : upload.state === "expired" ? (
+          "Stopped too long ago; upload the file again."
+        ) : (
+          "\u00a0"
+        )}
+      </Typography.Text>
     </Flex>
   );
 }

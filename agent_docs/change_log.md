@@ -4,6 +4,157 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-15 — History filter bar: draft + explicit Apply, tag chips, collapsible Advanced Filters (F-HI-6 / D46)
+
+Owner request across two rounds: (1) redesign the cluttered single-row filter bar and fix the
+filter/sort UX; (2) collapse the range controls into a toggleable, state-driven
+"Advanced Filters" panel (with reference image; sorting was already server-side-only and
+`keepPreviousData` was already kept).
+
+### Changed
+- `uploads-table.tsx` — filter state is now **draft (local) vs applied (query)**:
+  - The whole filter bar edits only the **draft**; nothing reaches the server (or React Query)
+    until the user clicks **Apply** or presses **Enter in the Name field**. Typing never fires
+    a request. **Apply** (primary) commits the draft -> `applied` and resets to page 1.
+  - **Reset** (text) clears the applied filters, the drafts, the ordering, and closes the
+    advanced panel.
+  - **Sorting is unchanged in behaviour** (a header click rewrites `ordering` and applies
+    immediately — it is a discrete action, not free typing) and remains **server-side only**
+    (no client-side `.sort()`; the click only updates the query state's `ordering`).
+  - Layout: an always-visible **primary row** = Name (search), Tags, Date range, Upload state,
+    Uploaded by, with the actions right-aligned (**Apply**, **Reset**, and an
+    **Advanced Filters** toggle — `advancedOpen` state, `DownOutlined`/`UpOutlined` icon flip,
+    `aria-expanded`; antd icons instead of the requested arrow glyphs to keep the source
+    ASCII, R14). A collapsible **advanced panel** (hidden by default) holds the ranges.
+  - **Tags filter** is a **chip multi-select** (`Select mode="tags" tokenSeparators`,
+    `open={false}`) instead of a free-text comma input — selected tags show as dismissible chips.
+  - **Size (MB)** and **Priority** are antd `Slider range` controls with a live value readout.
+    Size track **0 .. 1,000,000 MB (1 TB)** (owner decision), step 100 MB; handle semantics:
+    left handle at 0 -> `size_min` not sent, right handle at the ceiling -> `size_max` not
+    sent (no cap), so files beyond the track are still filterable-visible. Priority 0..10,
+    both ends = no bound. (The intermediate grouped min-max `RangeGroup` inputs from the
+    first round were replaced by the sliders and removed.)
+  - `keepPreviousData` retained on `useUploads` so the table does not blank out on refetch.
+
+### Fixed
+- `get-uploads.ts` — tag formatting hardened: `query.tags` is now `string[]` and normalized as
+  `flatMap(split(",")).map(trim).filter(Boolean).join(",")` (handles stray spaces, embedded
+  commas, blank entries) before being sent. The `tags` field is documented.
+
+### Tests
+- frontend: tsc / eslint / prettier clean, **63/63 vitest** (55 pre-existing + 8 new):
+  - `get-uploads.test.ts` (3): tag normalization, empty-param omission, full query shape.
+  - `uploads-table.test.tsx` rewritten for the new model (12): sorting still cycles 5 clicks
+    per column (server-side, ordering-only, no filter params leaked); **typing sends nothing
+    until Apply**; **Enter in the Name field applies**; Apply resets page to 1; Reset clears
+    query + drafts + page + panel; the **Advanced Filters toggle** shows/hides the sliders
+    (0 -> 4 handles -> 0); **moving a range slider drafts a value, applied only on Apply**
+    (ceiling = no `size_max`); one test asserting the exact wire params for every filter kind
+    after a single Apply (driving the sliders by keyboard steps).
+  - jsdom quirk recorded in the test file: rc-slider handles need a native `keyDown`
+    (userEvent.keyboard does not reach the handler); `PageDown` moves 1900 MB on the
+    0..1,000,000 track, so arrow steps are used for exact values.
+- Live: dev UI on Vite :8081 — filter bar, Apply, and sorting verified by the suite;
+  no backend change (API contract unchanged).
+
+### Docs
+- `PROJECT.md`: F-HI-6 updated (draft/Apply model, Enter-to-apply, collapsible panel,
+  sliders, tag chips, 1 TB size decision, normalization).
+
+### Next
+- Owner: verify the filter bar (Apply/Reset/toggle/sliders) in the dev UI (Vite :8081).
+  Nothing blocking.
+- Still open from earlier: fill `UPLOAD_ALLOWED_EXTENSIONS` in `.env`; decide whether to close
+  MinIO 9000 to the host; the lost root-level stack docs (`.md`) — rewrite on request.
+
+---
+
+## 2026-11-14 — History table: server-side sort + filter on every column (F-HI-6, D46)
+
+Owner request: sort and filter on **all** columns of the upload history table. Design
+(column → sort/filter table) presented and approved. Server-side, because the list is
+server-paginated — client-side would only sort/filter the loaded page.
+
+### Added
+- `backend/uploads/views.py` — `GET /api/uploads/` (UploadListCreateView) gains:
+  - `ordering`: whitelisted keys name / size / tags / priority / state / lines / user /
+    started, `-` prefix = descending; unknown keys (and bad input) fall back to the default
+    `-created_at`. `name`/`user` use `Lower` (case-insensitive); `lines` and `user` order
+    nulls last; `tags` orders by the Postgres array. The raw value never reaches the query.
+  - filters: `name` (icontains on display_name OR original_filename), `tags`
+    (comma-separated, any-of, icontains on the array), `user` (username icontains),
+    `size_min`/`size_max` (megabytes → bytes), `priority_min`/`priority_max`,
+    `started_after`/`started_before` (dates YYYY-MM-DD). Invalid values are ignored,
+    matching the existing lenient `state` filter.
+  - OpenAPI: all parameters documented (Swagger `/api/docs/`).
+- `frontend/.../api/get-uploads.ts`: `UploadsQuery` (page, pageSize, ordering + all filters);
+  empty values are not sent; the query key includes the whole query (react-query cache stays
+  correct per filter/sort combination).
+- `frontend/.../components/uploads-table.tsx`: filter bar above the table — Name / Tags /
+  Uploaded-by text inputs (applied on Enter, blur, or clear — not per keystroke), Upload
+  state multi-select (the existing `state` param), Size min/max (MB), Priority min/max (0-10),
+  Started date range (RangePicker), and a Reset button (disabled when nothing is active).
+  Every column except Actions is a server-side sortable header (`sorter: true` +
+  `sortOrder` from the query; Reading sorts by `lines`, Upload by `state`). Changing any
+  filter or the sort resets the page to 1.
+- `backend/tests/unit/test_history_and_metadata.py`: `test_history_sorting_by_column`
+  (name ci asc/desc, size, priority, user nulls-last, lines no-error, unknown/default fallback)
+  and `test_history_filters` (name/tags/user/size/priority/date filters, combined with each
+  other and with `state`, invalid values ignored).
+
+### Fixed (found by the owner: "after a few clicks the sort dies")
+- antd v6 + a **controlled** `sortOrder` desynchronize after a few header clicks: the third
+  click (clear) arrives with `order=null` **and no column info** (pagination re-fires also
+  re-send the active sorter), and a column whose current ordering IS the default (Started)
+  shows the resting state with no arrow. `onSort` now: clear → back to the default ordering;
+  same ordering as now (pagination re-fire) → no-op (page not reset); Started gets
+  `sortDirections: ["descend","ascend"]` so its resting (newest-first) state shows the
+  descend arrow and the cycle starts there. Column identity comes from `columnKey`
+  (`field` is the dataIndex, which key-only columns lack).
+- Backend: `name`/`user` descending ordering now also keeps nulls last (Postgres defaults
+  DESC to NULLS FIRST) — caught by the new edge-case test.
+
+### Fixed (owner report: "clicking a header to sort changes the column width and height")
+- The table jumped because the **Upload** and **Reading** cells have a different number of
+  visible lines per row (1-3) and the columns had no fixed width: every sort/filter swap
+  changes which heights/widths sit in the column. Now:
+  - both cells render a **fixed 3-line layout at a fixed width** (Upload 230 px, Reading
+    170 px); empty lines are reserved with `visibility: hidden` placeholders (row height and
+    cell width never change; screen readers skip the placeholders). The job error line
+    (F-HI-3) is kept — it replaces the details line in line 3.
+  - every column has an explicit `width` and the Table uses `tableLayout="fixed"`
+    (total 1490 px inside the existing horizontal scroll), so column widths cannot shift
+    when rows change.
+- Verified by `stable-row-size.test.tsx`: 3 lines for every state of both cells (incl.
+  queued+lines, reading+error, expired, paused).
+
+### Tests
+- backend unit: **190/190 passed** (187 + 3 new: `test_history_sorting_by_column`,
+  `test_history_sorting_edge_cases` — all 8 ordering keys with duplicates, mixed case, NULL
+  user, NULL lines_read, empty arrays, fallback cases — and `test_history_filters`).
+- frontend: tsc / eslint / prettier clean, **55/55 vitest** (41 + 11 in
+  `uploads-table.test.tsx`: every sortable column cycled through 5 consecutive clicks
+  asserting the exact `ordering` param each time — the "dies after a few clicks" regression;
+  column-switching; filter→page-reset + Reset button; one test per filter kind with the exact
+  wire param, incl. the RangePicker range commit; + 3 in `stable-row-size.test.tsx`: fixed
+  3-line cells for every state of Upload/Reading).
+- Live API check against the dev runserver: default newest-first unchanged; `ordering=name` /
+  `-name` reorder correctly; unknown `ordering` falls back; `size_min&priority_max&started_after`
+  filters (16 of 43 rows); invalid `size_min=abc&started_before=nope` ignored (43);
+  `tags=nonexistent&user=admin&state=queued` → 0.
+
+### Docs
+- `PROJECT.md`: F-HI-6, D46, API overview row for `GET /api/uploads/`.
+
+### Next
+- Owner: nothing blocking. The table is live on the dev UI (Vite :8081, restarted 2026-11-15
+  after a server restart) — verify sorting/filtering and that the table no longer jumps when
+  clicking a header. Docker path unchanged by this feature (no image-affecting files).
+- Still open from earlier: fill `UPLOAD_ALLOWED_EXTENSIONS` in `.env`; decide whether to close
+  MinIO 9000 to the host; the lost root-level stack docs (`.md`) — rewrite on request.
+
+---
+
 ## 2026-11-14 — Same-origin file transfer (D45): MinIO's address hidden from F12
 
 Owner request: the browser's F12 network tab shows MinIO's address (`:9000`) for every part PUT;
