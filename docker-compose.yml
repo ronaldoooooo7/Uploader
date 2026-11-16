@@ -8,7 +8,8 @@ x-backend: &backend
       IMAGE_REGISTRY_PREFIX: ${IMAGE_REGISTRY_PREFIX:-}
       PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
   image: uploader-backend:latest
-  env_file: .env
+  # Complete environment for running the FULL stack in Docker (see .env.docker / Makefile).
+  env_file: .env.docker
   restart: unless-stopped
   depends_on:
     postgres:
@@ -49,6 +50,11 @@ services:
       - jit=off
     volumes:
       - ${POSTGRES_DATA_DIR:-pg_data}:/var/lib/postgresql/data
+    # Base compose file: NO host port for Postgres. In the full Docker stack (`make up`,
+    # .env.docker) the database is reachable only from inside the Docker network.
+    # For local development (`make infra-up` with .env.local) the additional
+    # `docker-compose.infra.yml` file publishes Postgres to the host (5432) so the
+    # host-side backend can connect.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s

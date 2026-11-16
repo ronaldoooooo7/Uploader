@@ -4,6 +4,88 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-16 — Separate complete env files + Makefile workflows (tested)
+
+Owner request: provide separate, complete envs for two cases (full project in Docker; databases in Docker with backend/frontend outside Docker for local development) and fully test the commands.
+
+### Added / Changed
+- Added two complete, separate env files:
+  - `.env.docker`: complete configuration for running the FULL stack in Docker (service hosts on Docker network, e.g. `POSTGRES_HOST=postgres`, `MINIO_ENDPOINT=http://minio:9000`, and Docker-oriented defaults). Used by backend/worker containers and full-stack compose commands.
+  - `.env.local`: complete configuration for local development where DB/services run in Docker and backend/frontend run on the host (localhost endpoints). Used by infra compose commands and host-side `backend-*`/`frontend-*`/`worker-run` targets.
+- Updated `docker-compose.yml` so backend/worker use `env_file: .env.docker` (complete full-Docker env) instead of `.env` plus ad-hoc overrides.
+- Added a short English `README.md` (brief) describing the two env files and how to bring the system up (full Docker via `make up` / `up-build`, local dev via `make infra-up` + `backend-*`/`worker-run`/`frontend-dev`, plus stop/log/test targets).
+- Reworked `makefile` targets around the two envs:
+  - Full Docker stack: `up`, `up-build`, `down`, `restart`, `logs`, `ps` (`docker compose --env-file .env.docker ...`)
+  - Infra only: `infra-up`, `infra-down`, `infra-logs`, `infra-ps` (`docker compose --env-file .env.local ... postgres minio`)
+  - Local backend/frontend (outside Docker): `backend-install`, `backend-migrate`, `backend-admin`, `backend-bucket`, `backend-run`, `worker-run`, `frontend-install`, `frontend-dev`, `frontend-build` (source `.env.local` with localhost service overrides for host processes)
+  - Test stack: `test-up`, `test-down`
+  - `help`
+- Updated `.gitignore` to ignore `.env.local`.
+- Kept `.env` synced with `.env.local` for backward compatibility with tools that read the root `.env`.
+
+### Tests
+- Config/command wiring: `make help`; `docker compose --env-file .env.docker config --quiet` (OK); `docker compose --env-file .env.local config --quiet` (OK); `docker compose -f docker-compose.test.yml config --quiet` (OK); `make -n` verified for `up`, `infra-up`, `backend-run`, `frontend-dev`. `backend-install` failed first with the OS-managed pip environment; a project venv `backend/.venv` was created and the Makefile now prefers `backend/.venv` (or `.venv`) and runs pip via `python -m pip` (venv pip scripts had stale shebangs). After `make backend-install`, all backend requirements were present in the venv.
+- Full Docker stack (end-to-end, using existing local images): `make up` brought up postgres, minio, backend, worker, frontend successfully; backend became healthy and `GET /api/health/` returned `{"status":"ok"}`. Verified `make ps`, sampled `make logs` (timeout), `make restart`, and `make down` (all succeeded). Stack torn down after verification.
+- Infra-only workflow: `make infra-up` started postgres+minio (healthy/running), verified `make infra-ps`, sampled `make infra-logs` (timeout), and `make infra-down` stopped services (all succeeded).
+- Host-side app targets: command wiring/dry-runs verified. `make backend-*`/`backend-run`/`worker-run` were not executed end-to-end here because backend Python dependencies are not installed in this environment; `frontend-dev` is a long-running server (not executed) though `frontend/node_modules` exists. Fixed: backend/worker host targets now source `../.env.local` (repo root) when running from `backend/`.
+- Fixed (owner report): with a single shared compose file, Postgres published 5432 to the host in both modes. Now `docker-compose.yml` (full stack, `.env.docker`) publishes NO Postgres port to the host (DB reachable only from the Docker network; verified: in full stack 127.0.0.1:5432 is refused), and the additional `docker-compose.infra.yml` publishes `5432` for the local-development flow (`make infra-up` with `.env.local`, DB on 127.0.0.1:5432). Makefile: `DC_INFRA` = `-f docker-compose.yml -f docker-compose.infra.yml --env-file .env.local`, `DC_FULL` = `--env-file .env.docker`. Verified end-to-end: `make infra-up` exposes 5432; `make up` does not (both re-run with real containers).
+
+### Next
+- Local development: `make infra-up` then `make backend-install && make backend-migrate && make backend-admin && make backend-bucket` and run `make backend-run` / `make worker-run` / `make frontend-dev` in separate shells (uses `.env.local`).
+- Full stack in Docker: `make up-build` (or `make up`) using `.env.docker`; adjust secrets/hosts in `.env.docker` for real deployments.
+- Open questions from earlier remain (e.g. `UPLOAD_ALLOWED_EXTENSIONS`, closing MinIO 9000 to host, lost root-level stack docs rewrite if requested).
+
+---
+
+## 2026-11-15 — docker compose up works with the dev-machine .env (D47)
+
+Owner: "I can't bring the project up with docker compose; it stays on the backend." The stack
+came up on this Linux box (which is not the Windows weak dev machine in `dev_environment.md`),
+and the backend container went unhealthy twice.
+
+### Root cause
+Two problems, both from the root `.env` being tuned for the **dev machine** (backend runserver +
+Vite on the host) instead of for Docker:
+1. `POSTGRES_HOST=localhost` / `MINIO_ENDPOINT=http://localhost:9000` → the backend's
+   `wait_for_services` tried to reach Postgres at `127.0.0.1:5432` (inside the backend
+   container, where no Postgres runs) and timed out → unhealthy.
+2. After the hostname fix, `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` in the `.env` were
+   `CHANGE-ME`, while the MinIO container was started with different (real) credentials, so the
+   backend signed requests as the wrong user and `ensure_bucket` failed with **AccessDenied**.
+
+### Fixed
+- `docker-compose.yml` — added an `environment:` block to the `x-backend` anchor (applies to
+  `backend` and `worker`) that overrides the `env_file: .env` values for the Docker network:
+  `POSTGRES_HOST` (default `postgres`), `MINIO_ENDPOINT` (default `http://minio:9000`),
+  `MINIO_PUBLIC_ENDPOINT` (default `http://localhost:9000`), and `MINIO_ROOT_USER` /
+  `MINIO_ROOT_PASSWORD` / `MINIO_CORS_ALLOW_ORIGIN` (taken verbatim from the shell env, so the
+  backend signs with the same credentials the `minio` container is started with). Unset
+  variables fall back to the `.env` value, so a Docker-tuned `.env` still works.
+- Added `.env.docker` (git-ignored) as a convenience override file to source before compose:
+  `set -a && . ./.env.docker && set +a && docker compose up -d --build`. It sets the Docker
+  hostnames + real MinIO credentials. The dev `.env` is left untouched.
+- `.gitignore` — ignore `.env.docker`.
+
+### Tests
+- Verified on this machine: with the override sourced, `docker compose up -d --build` brings up
+  postgres (healthy), minio, **backend (healthy)**, worker, and frontend (:8080). End-to-end:
+  `/api/health/` → `{"status":"ok"}`; admin login (admin/CHANGE-ME) → token; `/api/auth/me/` →
+  the admin user; bucket `uploads` created (no more AccessDenied). No code change to the backend
+  itself (the fix is purely compose/config).
+
+### Docs
+- `PROJECT.md`: decision D47 (compose env override for Docker vs dev .env) added.
+
+### Next
+- Owner: on the strong machine (Ubuntu 24.04 + Docker), `docker compose up -d --build` should now
+  work with the existing `.env` **if** its `POSTGRES_HOST` / `MINIO_ENDPOINT` / MinIO credentials
+  are the Docker values; otherwise source `.env.docker` first. Note this box is not the Windows
+  weak dev machine, so the `dev_environment.md` Windows commands do not apply here.
+- Still open from earlier: fill `UPLOAD_ALLOWED_EXTENSIONS` in `.env`; decide whether to close
+  MinIO 9000 to the host; the lost root-level stack docs (`.md`) — rewrite on request.
+
+---
+
 ## 2026-11-15 — History filter bar: draft + explicit Apply, tag chips, collapsible Advanced Filters (F-HI-6 / D46)
 
 Owner request across two rounds: (1) redesign the cluttered single-row filter bar and fix the

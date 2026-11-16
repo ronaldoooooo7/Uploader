@@ -1,5 +1,7 @@
 # Secrets / local config
 .env
+.env.local
+.env.docker
 !.env.example
 
 # Python

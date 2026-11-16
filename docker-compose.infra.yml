@@ -1,0 +1,11 @@
+# Local-development infra override: uses the base docker-compose.yml, adds ONLY the
+# host port publish for Postgres (backend/frontend run on the host, DBs in Docker).
+# Usage (via make targets): docker compose -f docker-compose.yml -f docker-compose.infra.yml
+#   --env-file .env.local up -d postgres minio
+#
+# Do NOT use this file for the full Docker stack (`make up` with .env.docker):
+# there the database must not publish any port to the host.
+services:
+  postgres:
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
