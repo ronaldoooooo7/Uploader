@@ -130,7 +130,7 @@ def file_payload(upload):
     now = timezone.now()
     hours = settings.READER["DOWNLOAD_URL_EXPIRY_HOURS"]
     return {
-        "file_id": str(upload.pk),
+        "file_id": upload.object_key,
         "bucket": upload.bucket,
         "object_key": upload.object_key,
         "download_url": get_storage().presign_get(upload.object_key, timedelta(hours=hours)),
