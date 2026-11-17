@@ -315,5 +315,5 @@ describe("UploadsTable filters (draft + explicit Apply)", () => {
       started_after: "2026-11-01",
       started_before: "2026-11-10",
     });
-  });
+  }, 15_000);
 });

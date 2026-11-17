@@ -4,8 +4,8 @@ Two kinds of tests (all under `backend/tests/`, pytest + pytest-django, real Pos
 
 | Kind | Folder | Needs | Where it runs |
 |------|--------|-------|---------------|
-| Unit | `tests/unit/` | PostgreSQL only; MinIO replaced by `tests/fakes.py`; reader status API stubbed or served by `tests/mock_reader.py` in a thread; Elasticsearch answered by `tests/http_stub.py` (recording HTTP stub) | weak dev machine **and** strong machine |
-| Integration | `tests/integration/` (marker `integration`) | real MinIO + `mock-reader` + real Elasticsearch **8.19.23 and 9.5.5** (security on, plain HTTP) + the running backend container | strong machine only (`RUN_INTEGRATION_TESTS=1`) |
+| Unit | `tests/unit/` | PostgreSQL only; MinIO replaced by `tests/fakes.py`; reader status API stubbed or served by `tests/mock_reader.py` in a thread; Elasticsearch answered by `tests/http_stub.py` (recording HTTP stub) | any development or test host with PostgreSQL |
+| Integration | `tests/integration/` (marker `integration`) | real MinIO + `mock-reader` + real Elasticsearch **8.19.23 and 9.5.5** (security on, plain HTTP) + the running backend container | local or alternate Docker test host (`RUN_INTEGRATION_TESTS=1`) |
 
 Integration tests are skipped automatically unless `RUN_INTEGRATION_TESTS=1`.
 
@@ -26,7 +26,7 @@ run 1: never let a unit test depend on `.env` / container settings.
 `GET /status` answers as configured; `POST /_control` sets `files`, `status_code`, `raw`, `delay`
 (or `reset`); `GET /_control` shows the config plus `calls` and `last_api_key`.
 
-## Weak dev machine (agent)
+## Windows unit tests (historical portable PostgreSQL setup)
 
 ```powershell
 & "C:\Users\moris110\tools\pgsql-16.15\bin\pg_ctl.exe" -D .local\pgdata -l .local\postgres.log -w start
@@ -38,9 +38,9 @@ cd ..
 
 The venv is `.local\venv` (Python 3.14, packages from `backend/requirements*.txt`). Stop PostgreSQL afterwards (D21).
 
-## Strong machine (owner, Ubuntu 24.04 + Docker)
+## Docker integration and end-to-end tests
 
-1. Copy the project folder (or the `.tar.gz` the agent prepared) to the machine. `.env` is **not**
+1. Check available host RAM and Docker Compose before starting. Monitor RAM during the run as described in `dev_environment.md`. `.env` is **not**
    needed for tests; if Docker Hub / PyPI are not reachable, create `.env` with only
    `IMAGE_REGISTRY_PREFIX`, `PIP_INDEX_URL` (and `MINIO_IMAGE` if needed).
 2. Run:
@@ -48,7 +48,7 @@ The venv is `.local\venv` (Python 3.14, packages from `backend/requirements*.txt
    docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from tests
    docker compose -f docker-compose.test.yml down -v
    ```
-3. Send back the whole `test_results/` folder.
+3. Review the whole `test_results/` folder and record the results. For an owner-run test, ask for the folder.
 
 What the test stack does: PostgreSQL 16 (tmpfs) + MinIO + `mock-reader` + `es8` + `es9` (512 MB heap
 each) + the backend container (gunicorn, migrations, first admin, bucket) + a `tests` container that

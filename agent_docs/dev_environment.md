@@ -1,7 +1,34 @@
-# Weak dev machine — local environment
+# Development environment
+
+The current Windows development machine may run PostgreSQL, MinIO, Elasticsearch and
+end-to-end tests (R6–R8). Check installed tools and available RAM on this host before
+using the setup below.
+
+Record host available memory before starting services, sample it during the test, and
+stop test services afterward. On Windows use Task Manager or
+`Get-Counter '\Memory\Available MBytes'` when performance counters are available.
+On Ubuntu use `free -m`. With Docker running, use `docker stats --no-stream` to see
+which containers are using memory. If memory pressure builds, stop the test stack and
+run smaller suites separately.
+
+Production runs on Ubuntu 24.04. Check case-sensitive paths and imports, use portable
+path handling, and verify LF line endings and executable permissions for Linux scripts.
+
+## Local verification setup (2026-11-17)
+
+The user-management verification used a workspace-local Python virtual environment
+(`.local/verification`), npm (`.local/npm`) and PostgreSQL 16 (`.local/pg-verification`).
+The isolated test database listened on loopback port 55439 with 32 MiB of shared buffers.
+Backend tests and a Chrome smoke run used a real database. The MinIO abort test in
+the unit suite used the project's storage fake. The Docker integration suite can
+exercise real multipart aborts on a Compose host.
+
+## Historical Windows setup (2026-11-07)
+
+The following inventory and machine-specific paths describe the previous setup.
 
 Machine: Windows Server 2022, 4 vCPU, 7.8 GB RAM. Disk C: had ~13 GB free on 2026-11-07.
-Rules: R6 (no Elasticsearch/MinIO here, minimal PostgreSQL), D21 (least resources wins).
+This setup used minimal PostgreSQL and ran without Elasticsearch or MinIO.
 
 ## Installed tools (2026-11-07)
 

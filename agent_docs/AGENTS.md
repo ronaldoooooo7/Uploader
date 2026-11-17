@@ -10,8 +10,8 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
    contract (§4 — shared with the reader team; change it only with the owner's approval), decisions
    (D*), open questions (OQ*), phase status.
 3. `agent_docs/change_log.md` — latest entry first; its **Next** section says where work stopped.
-4. `agent_docs/dev_environment.md` — tools on the weak dev machine and how to start/stop PostgreSQL.
-   `agent_docs/testing.md` — how tests are organized, run locally and on the strong machine, and the
+4. `agent_docs/dev_environment.md` — development setup, RAM monitoring and PostgreSQL commands.
+   `agent_docs/testing.md` — how tests are organized and run, and the
    log of test runs received from the owner.
 5. When intent is unclear: `00_original_brief.md` (owner's first request, verbatim).
 
@@ -23,10 +23,12 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
   decisions in `PROJECT.md`. If it conflicts, stop and ask: *"Is rule/decision X changing,
   or is this a new need that does not fit the original goals?"* Only continue after the answer,
   then update `PROJECT.md`.
-- **Git (R9).** Never `git commit`, `merge` or `push` unless the owner explicitly asks, each time.
-  Staging and reading git state is fine.
-- **Weak machine (R6).** Never start Elasticsearch or MinIO on the owner's dev machine.
-  PostgreSQL there uses the minimal config. Heavy/integration tests go to the strong machine (R7).
+- **Git (R9).** Use a separate branch per feature from `develop`. Merge into `develop` only
+  with explicit owner approval. Never merge into `main`. Commit or push only with explicit authorization.
+- **Local testing (R6–R8).** Databases and end-to-end tests may run locally. Monitor host RAM,
+  keep resource use low, and check Windows/Ubuntu portability. Production targets Ubuntu 24.04.
+- **RTK (D49).** Use the global Codex integration. When the hook is unavailable, prefix supported
+  commands with `rtk` (for example, `rtk git status`).
 - **Config (R13).** Every critical setting comes from the root `.env`. When you add a setting,
   add it to `.env.example` with a comment and a safe default. Never hardcode secrets. Never
   commit `.env`.
@@ -36,7 +38,7 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
 
 ## 3. Language
 
-- The owner usually writes in **Persian**: answer in Persian.
+- Use English for all replies (owner direction).
 - Code, comments, commit messages, docs in `agent_docs/` and the UI: **English**.
 - When recording the owner's answers, write them as precise features/decisions in `PROJECT.md` (with date and source).
 
@@ -48,22 +50,22 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
    feature (§3) or contract rule (§4), add the decision with its source and date (§5), and remove
    answered items from the open questions (§11). There is no separate Q&A file.
 4. Implement only what is clear. Keep changes small and in the phase's scope.
-5. Verify what you can on the weak machine (static checks, unit tests against local PostgreSQL).
+5. Run the relevant static, unit, integration and end-to-end checks locally when tooling and RAM permit.
 6. Update `change_log.md` (format in §6) and the phase table in `PROJECT.md` §11.
 7. Report to the owner what changed, what was verified, what was not, and what you need from them.
 
-## 5. End of a phase that needs the strong machine (R7, R10, D18)
+## 5. Docker and end-to-end verification (R7, R10, D18)
 
-1. Dockerize: `docker compose up` must start the whole system from a fresh clone + `.env`.
+1. Verify the full stack with `make up-build` using `.env.docker` prepared from `.env.example`.
 2. Provide `docker-compose.test.yml` that starts the needed services plus a `tests` container;
    the tests write results (JUnit XML + readable summary + logs) into `test_results/`.
-3. Give the owner exact commands for Ubuntu 24.04, e.g.:
+3. Run the Compose suite locally when tooling and RAM permit, or give the owner the exact Ubuntu 24.04 command:
    ```bash
    cp .env.example .env
    docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from tests
    ```
-4. The owner sends back the contents of `test_results/`. Review them, fix failures, record the
-   run in `change_log.md` (date, phase, pass/fail counts, what was fixed).
+4. Review `test_results/`, fix failures, and record the run in `change_log.md` (environment,
+   pass/fail counts, and fixes).
 5. Images must build with the mirror settings in `.env` (D17) — internet access may be limited.
 
 ## 6. change_log.md format

@@ -46,8 +46,11 @@ def _capacity():
     return data, ""
 
 
-def collect_stats():
-    agg = UploadedFile.objects.aggregate(
+def collect_stats(user=None):
+    queryset = UploadedFile.objects.all()
+    if user is not None and not user.is_superuser:
+        queryset = queryset.filter(created_by=user)
+    agg = queryset.aggregate(
         total=Count("pk"),
         uploading=Count("pk", filter=Q(state=UploadState.UPLOADING)),
         paused=Count("pk", filter=Q(state=UploadState.PAUSED)),
@@ -61,7 +64,7 @@ def collect_stats():
         lines_read=Sum("lines_read", filter=Q(state__in=READ_STATES)),
         lines_accepted=Sum("lines_accepted", filter=Q(state__in=READ_STATES)),
     )
-    current = UploadedFile.objects.filter(state=UploadState.READING).first()
+    current = queryset.filter(state=UploadState.READING).first()
     storage, storage_error = _capacity()
     return {
         "files": {

@@ -1,10 +1,11 @@
-from datetime import date
 from functools import reduce
 from operator import or_
 
+from django.db import transaction
 from django.db.models import F, Q
 from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404
+from django.utils.decorators import method_decorator
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import generics, status
@@ -12,6 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.openapi import NOT_FOUND, UNAUTHORIZED, VALIDATION, error
+from core.query import parse_date
 
 from . import services
 from .models import UploadedFile, UploadState
@@ -31,6 +33,19 @@ from .serializers import (
     UploadedFileSerializer,
 )
 from .stats import collect_stats
+
+class UploadMutationMixin:
+    lock_account = True
+
+    @method_decorator(transaction.atomic)
+    def dispatch(self, *args, **kwargs):
+        return super().dispatch(*args, **kwargs)
+
+
+def visible_uploads(user):
+    queryset = UploadedFile.objects.all()
+    return queryset if user.is_superuser else queryset.filter(created_by=user)
+
 
 TAG = ["uploads"]
 PAUSED = error("`upload_paused`: resume first · `upload_not_active`: the upload is finished or expired.")
@@ -65,14 +80,6 @@ def _int(value):
         return None
 
 
-def _date(value):
-    """Query-param date (YYYY-MM-DD); None when absent or malformed."""
-    try:
-        return date.fromisoformat(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _apply_ordering(qs, raw):
     key = raw[1:] if raw.startswith("-") else raw
     if key not in ORDERINGS:
@@ -92,7 +99,7 @@ def _apply_ordering(qs, raw):
 @extend_schema_view(
     get=extend_schema(
         tags=TAG,
-        summary="Upload history (all users)",
+        summary="Upload history visible to the current user",
         description="Sorting: `ordering` is one of name, size, tags, priority, state, lines, user, "
         "started (prefix `-` for descending; default `-started`). Unknown values are ignored. "
         "Filters: `name` (searches display and original names), `tags` (comma-separated, matches "
@@ -114,14 +121,14 @@ def _apply_ordering(qs, raw):
         ],
     ),
 )
-class UploadListCreateView(generics.ListAPIView):
-    """GET: upload history of all users, sortable/filterable (D11). POST: start a new upload."""
+class UploadListCreateView(UploadMutationMixin, generics.ListAPIView):
+    """GET: upload history visible to the current user. POST: start a new upload."""
 
     serializer_class = UploadedFileSerializer
 
     def get_queryset(self):
         params = self.request.query_params
-        qs = UploadedFile.objects.select_related("created_by")
+        qs = visible_uploads(self.request.user).select_related("created_by")
 
         states = [s for s in params.get("state", "").split(",") if s]
         if states:
@@ -151,7 +158,7 @@ class UploadListCreateView(generics.ListAPIView):
         if priority_max is not None:
             qs = qs.filter(priority__lte=priority_max)
 
-        started_after, started_before = _date(params.get("started_after")), _date(params.get("started_before"))
+        started_after, started_before = parse_date(params.get("started_after")), parse_date(params.get("started_before"))
         if started_after is not None:
             qs = qs.filter(created_at__date__gte=started_after)
         if started_before is not None:
@@ -184,10 +191,10 @@ class UploadListCreateView(generics.ListAPIView):
         )
 
 
-class UploadDetailView(APIView):
+class UploadDetailView(UploadMutationMixin, APIView):
     @extend_schema(tags=TAG, summary="One upload", responses={200: UploadedFileSerializer, 404: NOT_FOUND})
     def get(self, request, pk):
-        upload = get_object_or_404(UploadedFile.objects.select_related("created_by"), pk=pk)
+        upload = get_object_or_404(visible_uploads(request.user).select_related("created_by"), pk=pk)
         return Response(UploadedFileSerializer(upload).data)
 
     @extend_schema(
@@ -203,13 +210,13 @@ class UploadDetailView(APIView):
         },
     )
     def patch(self, request, pk):
-        get_object_or_404(UploadedFile, pk=pk)
+        get_object_or_404(visible_uploads(request.user), pk=pk)
         data = _valid(UpdateUploadSerializer, request)
         upload = services.update_metadata(pk, **data)
         return Response(UploadedFileSerializer(upload).data)
 
 
-class UploadPartsView(APIView):
+class UploadPartsView(UploadMutationMixin, APIView):
     """Presigned URLs for a batch of parts; also counts as activity."""
 
     @extend_schema(
@@ -219,13 +226,13 @@ class UploadPartsView(APIView):
         responses={200: PartUrlsResponseSerializer, 400: VALIDATION, 404: NOT_FOUND, 409: PAUSED},
     )
     def post(self, request, pk):
-        upload = get_object_or_404(UploadedFile, pk=pk)
+        upload = get_object_or_404(visible_uploads(request.user), pk=pk)
         data = _valid(PartUrlsRequestSerializer, request)
         parts = services.part_urls(upload, data["part_numbers"], endpoint=services.browser_minio_endpoint(request))
         return Response({"parts": parts, "expires_in_seconds": services.client_config()["part_url_expiry_seconds"]})
 
 
-class UploadProgressView(APIView):
+class UploadProgressView(UploadMutationMixin, APIView):
     """Heartbeat with the bytes sent so far (D27)."""
 
     @extend_schema(
@@ -236,13 +243,13 @@ class UploadProgressView(APIView):
         responses={200: UploadEnvelopeSerializer, 404: NOT_FOUND, 409: PAUSED},
     )
     def post(self, request, pk):
-        upload = get_object_or_404(UploadedFile, pk=pk)
+        upload = get_object_or_404(visible_uploads(request.user), pk=pk)
         data = _valid(ProgressSerializer, request)
         upload = services.report_progress(upload, data["uploaded_bytes"])
         return Response({"upload": UploadedFileSerializer(upload).data})
 
 
-class UploadResumeView(APIView):
+class UploadResumeView(UploadMutationMixin, APIView):
     @extend_schema(
         tags=TAG,
         summary="Resume an unfinished upload",
@@ -258,7 +265,7 @@ class UploadResumeView(APIView):
         },
     )
     def post(self, request, pk):
-        get_object_or_404(UploadedFile, pk=pk)
+        get_object_or_404(visible_uploads(request.user), pk=pk)
         data = _valid(FileIdentitySerializer, request)
         upload, parts = services.resume_upload(pk, **data)
         return Response(
@@ -270,7 +277,7 @@ class UploadResumeView(APIView):
         )
 
 
-class UploadCompleteView(APIView):
+class UploadCompleteView(UploadMutationMixin, APIView):
     @extend_schema(
         tags=TAG,
         summary="Complete the upload",
@@ -283,7 +290,7 @@ class UploadCompleteView(APIView):
         },
     )
     def post(self, request, pk):
-        get_object_or_404(UploadedFile, pk=pk)
+        get_object_or_404(visible_uploads(request.user), pk=pk)
         upload = services.complete_upload(pk)
         return Response({"upload": UploadedFileSerializer(upload).data})
 
@@ -293,4 +300,4 @@ class StatsView(APIView):
 
     @extend_schema(tags=["dashboard"], summary="Summary cards", responses={200: StatsSerializer, 401: UNAUTHORIZED})
     def get(self, request):
-        return Response(collect_stats())
+        return Response(collect_stats(request.user))

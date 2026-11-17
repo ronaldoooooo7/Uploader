@@ -13,11 +13,11 @@ def make(client, **overrides):
 
 
 # -------------------------------------------------------------------- history
-def test_history_shows_uploads_of_all_users_newest_first(auth_api, other_user, upload_settings):
+def test_history_shows_uploads_of_all_users_newest_first(admin_api, auth_api, other_user, upload_settings):
     upload_settings(MAX_CONCURRENT=10)
     first = make(auth_api, filename="one.bin")
     second = make(client_for(other_user), filename="two.bin")
-    resp = auth_api.get("/api/uploads/")
+    resp = admin_api.get("/api/uploads/")
     assert resp.status_code == 200
     body = resp.json()
     assert body["count"] == 2
@@ -45,36 +45,36 @@ def _ids(auth_api, query):
     return [r["id"] for r in auth_api.get(f"/api/uploads/?{query}").json()["results"]]
 
 
-def test_history_sorting_by_column(auth_api, other_user, upload_settings):
+def test_history_sorting_by_column(admin_api, other_user, upload_settings):
     upload_settings(MAX_CONCURRENT=10)
     bob = client_for(other_user)
-    small = make(auth_api, filename="bbb.bin", size=1, priority=1)
-    big = make(auth_api, filename="AAA.bin", size=1024 * 1024 * 1024, priority=9)
+    small = make(admin_api, filename="bbb.bin", size=1, priority=1)
+    big = make(admin_api, filename="AAA.bin", size=1024 * 1024 * 1024, priority=9)
     by_bob = make(bob, filename="mmm.bin")  # default priority 5
     # name: case-insensitive, ascending
-    assert _ids(auth_api, "ordering=name") == [big, small, by_bob]
-    assert _ids(auth_api, "ordering=-name") == [by_bob, small, big]
+    assert _ids(admin_api, "ordering=name") == [big, small, by_bob]
+    assert _ids(admin_api, "ordering=-name") == [by_bob, small, big]
     # size and priority
-    assert _ids(auth_api, "ordering=size") == [small, by_bob, big]
-    assert _ids(auth_api, "ordering=-priority") == [big, by_bob, small]
+    assert _ids(admin_api, "ordering=size") == [small, by_bob, big]
+    assert _ids(admin_api, "ordering=-priority") == [big, by_bob, small]
     # user: bob last (nulls last too); the two alice rows may come in either order
-    user_order = _ids(auth_api, "ordering=user")
+    user_order = _ids(admin_api, "ordering=user")
     assert user_order[-1] == by_bob and set(user_order[:2]) == {small, big}
     # lines: all None -> any order is stable; just ensure it does not error
-    assert len(_ids(auth_api, "ordering=lines")) == 3
+    assert len(_ids(admin_api, "ordering=lines")) == 3
     # default stays newest-first; unknown keys fall back to the default
-    assert _ids(auth_api, "ordering=bogus") == [by_bob, big, small]
-    assert _ids(auth_api, "") == [by_bob, big, small]
+    assert _ids(admin_api, "ordering=bogus") == [by_bob, big, small]
+    assert _ids(admin_api, "") == [by_bob, big, small]
 
 
-def test_history_sorting_edge_cases(auth_api, upload_settings):
+def test_history_sorting_edge_cases(admin_api, upload_settings):
     upload_settings(MAX_CONCURRENT=10)
     # rows: duplicates in name/size/priority, mixed-case names, a NULL user, a NULL lines_read
     rows = {
-        "alpha": make(auth_api, filename="Apple.bin"),
-        "zeta": make(auth_api, filename="zeta.bin"),
-        "beta": make(auth_api, filename="Beta.dat"),
-        "dups": make(auth_api, filename="dupe.bin"),
+        "alpha": make(admin_api, filename="Apple.bin"),
+        "zeta": make(admin_api, filename="zeta.bin"),
+        "beta": make(admin_api, filename="Beta.dat"),
+        "dups": make(admin_api, filename="dupe.bin"),
     }
     # created_by NULL (delete the row's user reference directly)
     UploadedFile.objects.filter(pk=rows["alpha"]).update(created_by=None)
@@ -85,7 +85,7 @@ def test_history_sorting_edge_cases(auth_api, upload_settings):
     # tags: one row tagged, two empty -> array ordering
     UploadedFile.objects.filter(pk=rows["beta"]).update(tags=["low", "high"])
 
-    ids = lambda query: _ids(auth_api, query)  # noqa: E731
+    ids = lambda query: _ids(admin_api, query)  # noqa: E731
 
     # name: case-insensitive both directions; NULL user does not interfere
     assert ids("ordering=name") == [rows["alpha"], rows["beta"], rows["dups"], rows["zeta"]]
@@ -120,7 +120,7 @@ def test_history_sorting_edge_cases(auth_api, upload_settings):
         assert ids(query) == default_order, query
 
 
-def test_history_filters(auth_api, other_user, upload_settings):
+def test_history_filters(admin_api, auth_api, other_user, upload_settings):
     upload_settings(MAX_CONCURRENT=10)
     bob = client_for(other_user)
     small = make(auth_api, filename="alpha.bin", size=1 * 1024 * 1024, priority=1, tags=["x"])  # 1 MB
@@ -128,37 +128,37 @@ def test_history_filters(auth_api, other_user, upload_settings):
     by_bob = make(bob, filename="gamma.bin", size=100 * 1024 * 1024, priority=3, tags=["x", "z"])  # 100 MB
 
     # name searches display and original name, case-insensitive
-    assert _ids(auth_api, "name=BETA") == [big]
-    assert _ids(auth_api, "name=raw.dat") == [big]
+    assert _ids(admin_api, "name=BETA") == [big]
+    assert _ids(admin_api, "name=raw.dat") == [big]
     # tags: any-of match
-    assert _ids(auth_api, "tags=x") == [by_bob, small]
-    assert _ids(auth_api, "tags=x,w") == [by_bob, small]
-    assert _ids(auth_api, "tags=z") == [by_bob, big]
+    assert _ids(admin_api, "tags=x") == [by_bob, small]
+    assert _ids(admin_api, "tags=x,w") == [by_bob, small]
+    assert _ids(admin_api, "tags=z") == [by_bob, big]
     # user
-    assert _ids(auth_api, "user=BOB") == [by_bob]
+    assert _ids(admin_api, "user=BOB") == [by_bob]
     # size range (megabytes, inclusive)
-    assert _ids(auth_api, "size_min=5") == [by_bob, big]
-    assert _ids(auth_api, "size_max=10") == [big, small]
-    assert _ids(auth_api, "size_min=5&size_max=10") == [big]
+    assert _ids(admin_api, "size_min=5") == [by_bob, big]
+    assert _ids(admin_api, "size_max=10") == [big, small]
+    assert _ids(admin_api, "size_min=5&size_max=10") == [big]
     # priority range (inclusive)
-    assert _ids(auth_api, "priority_min=3") == [by_bob, big]
-    assert _ids(auth_api, "priority_max=3") == [by_bob, small]
+    assert _ids(admin_api, "priority_min=3") == [by_bob, big]
+    assert _ids(admin_api, "priority_max=3") == [by_bob, small]
     # started date range (today contains all rows)
     from django.utils import timezone
 
     today = timezone.now().date().isoformat()
-    assert len(_ids(auth_api, f"started_after={today}")) == 3
-    assert len(_ids(auth_api, f"started_before={today}")) == 3
-    assert _ids(auth_api, "started_after=2099-01-01") == []
-    assert _ids(auth_api, "started_before=1999-01-01") == []
+    assert len(_ids(admin_api, f"started_after={today}")) == 3
+    assert len(_ids(admin_api, f"started_before={today}")) == 3
+    assert _ids(admin_api, "started_after=2099-01-01") == []
+    assert _ids(admin_api, "started_before=1999-01-01") == []
     # combined filters
-    assert _ids(auth_api, "user=alice&priority_min=5") == [big]
+    assert _ids(admin_api, "user=alice&priority_min=5") == [big]
     # invalid values are ignored (lenient), like the state filter
-    assert len(_ids(auth_api, "size_min=abc")) == 3
-    assert len(_ids(auth_api, "started_after=nope")) == 3
+    assert len(_ids(admin_api, "size_min=abc")) == 3
+    assert len(_ids(admin_api, "started_after=nope")) == 3
     # filters combine with the state filter
     UploadedFile.objects.filter(pk=small).update(state=UploadState.QUEUED)
-    assert _ids(auth_api, "state=queued&name=alpha") == [small]
+    assert _ids(admin_api, "state=queued&name=alpha") == [small]
 
 
 def test_detail_has_progress_and_reading_fields(auth_api):

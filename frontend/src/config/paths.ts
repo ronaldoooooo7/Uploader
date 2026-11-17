@@ -2,6 +2,7 @@ import { env } from "./env";
 
 export const paths = {
   auth: {
+    password: { path: "/change-password" },
     login: {
       path: "/login",
       getHref: (redirectTo?: string | null) =>
@@ -9,6 +10,8 @@ export const paths = {
     },
   },
   app: {
+    users: { path: "/users" },
+    profile: { path: "/profile" },
     uploads: { path: "/", getHref: () => "/" },
     elastic: { path: "/elastic", getHref: () => "/elastic" },
   },

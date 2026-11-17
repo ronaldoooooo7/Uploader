@@ -4,6 +4,29 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-17 — Phase 5 — User management and local review
+
+### Added / Changed / Fixed
+- Added administrator-only account provisioning with temporary credentials, mandatory password changes for new accounts, and a 15-minute lockout after five failed attempts. Password changes, deactivation, and deletion revoke access and refresh tokens. Older JWT sessions require a fresh sign-in after upgrade.
+- Scoped uploads and related stats to their owners for regular users. Superusers retain global access. Delete and Deactivate warn only while an upload is active, and the API rechecks at confirmation. Both actions cancel unfinished uploads and retry failed multipart cleanup. Completed files survive account deletion and appear under **Deleted User**.
+- Added the **Users** page with the same table, filters, sorting, and URL handling as **Upload History**. The signed-in username beside **Log out** opens **Profile**, where users can add, edit, or clear their email and change their password.
+- Created `develop` from `test` and `codex/user-management` from `develop`. Configured RTK 1.2.0 globally for Codex and updated the development rules for local testing with RAM monitoring, Ubuntu 24.04 production, and feature branches.
+- Started the localhost Windows preview at `http://127.0.0.1:8080/` with PostgreSQL, Django, the worker, React, PGSTY Silo storage, and sample Elasticsearch data. The storage console is on port 9001.
+
+### Decisions
+- D49–D52 cover the development workflow, React + Vite, existing account roles, first-login password changes for new accounts, Profile, active upload warnings, and English-only communication.
+
+### Tests
+- Passed 194 backend unit tests on PostgreSQL 16 for the initial module, 10 focused backend tests after the follow-up changes, and all 64 frontend tests. Django checks, migration consistency, OpenAPI schema, frontend static checks, and the production build passed.
+- Chrome verified account provisioning, first-login password changes, role guards, URL filters and sorting, Profile navigation and email edits, and idle versus active upload warnings. It also verified automatic sign-out after deactivation.
+- Verified RTK configuration, preview and storage console reachability, storage authentication and capacity, CORS, presigned multipart upload, and rejection of a part URL after abort. The full Docker Compose suite remains pending.
+
+### Next
+- The owner approved merging `codex/user-management` into `develop`. The local preview remains available for manual checks.
+- Run the full Docker Compose integration suite on a Docker host.
+
+---
+
 ## 2026-11-16 — Separate complete env files + Makefile workflows (tested)
 
 Owner request: provide separate, complete envs for two cases (full project in Docker; databases in Docker with backend/frontend outside Docker for local development) and fully test the commands.

@@ -371,5 +371,32 @@ def expire_inactive(now=None):
     return expired
 
 
+def cleanup_cancelled_uploads(ids=None):
+    pending = UploadedFile.objects.filter(cleanup_pending=True)
+    if ids is not None:
+        pending = pending.filter(pk__in=ids)
+    for upload in pending.iterator():
+        try:
+            if upload.s3_upload_id:
+                get_storage().abort_multipart(upload.object_key, upload.s3_upload_id)
+        except StorageError:
+            logger.exception("Could not abort cancelled upload %s; will retry", upload.pk)
+            continue
+        pending.filter(pk=upload.pk).update(cleanup_pending=False, s3_upload_id="")
+
+
+def cancel_user_uploads(user):
+    """Expire unfinished uploads while the caller holds the account lock."""
+    active = UploadedFile.objects.filter(created_by=user, state__in=UNFINISHED_STATES)
+    ids = list(active.select_for_update().values_list("pk", flat=True))
+    if not ids:
+        return
+    now = timezone.now()
+    active.filter(pk__in=ids).update(state=UploadState.EXPIRED, cleanup_pending=True, expired_at=now,
+                                    upload_speed_bps=None, updated_at=now)
+    transaction.on_commit(lambda: cleanup_cancelled_uploads(ids), robust=True)
+
+
 def run_periodic_jobs(now=None):
+    cleanup_cancelled_uploads()
     return {"stalled": mark_stalled(now), "expired": expire_inactive(now)}
