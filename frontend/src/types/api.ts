@@ -116,6 +116,11 @@ export interface User {
   id: number;
   username: string;
   email: string;
+  is_active: boolean;
+  is_superuser: boolean;
+  force_password_change: boolean;
+  date_joined: string;
+  last_login: string | null;
 }
 
 export interface AuthTokens {

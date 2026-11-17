@@ -41,6 +41,7 @@ class UploadedFile(models.Model):
     # storage
     bucket = models.CharField(max_length=63)
     object_key = models.CharField(max_length=1024)
+    cleanup_pending = models.BooleanField(default=False)
     s3_upload_id = models.CharField(max_length=1024, blank=True, default="")
     part_size = models.BigIntegerField()
     total_parts = models.PositiveIntegerField()

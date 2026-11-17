@@ -1,7 +1,14 @@
-import { ApiOutlined, CloudUploadOutlined, DatabaseOutlined, LogoutOutlined } from "@ant-design/icons";
+import {
+  ApiOutlined,
+  CloudUploadOutlined,
+  DatabaseOutlined,
+  LogoutOutlined,
+  TeamOutlined,
+  UserOutlined,
+} from "@ant-design/icons";
 import { Button, Layout, Menu, Typography } from "antd";
 import type { ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import { paths } from "@/config/paths";
 import { useLogout, useUser } from "@/lib/auth";
@@ -14,9 +21,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const user = useUser();
   const logout = useLogout();
 
-  const selected = location.pathname.startsWith(paths.app.elastic.path)
-    ? paths.app.elastic.path
-    : paths.app.uploads.path;
+  const selected = location.pathname;
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
@@ -33,6 +38,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
             items={[
               { key: paths.app.uploads.path, icon: <CloudUploadOutlined />, label: "Upload History" },
               { key: paths.app.elastic.path, icon: <DatabaseOutlined />, label: "Elastic Data" },
+              ...(user.data?.is_superuser
+                ? [{ key: paths.app.users.path, icon: <TeamOutlined />, label: "Users" }]
+                : []),
             ]}
           />
         </nav>
@@ -46,7 +54,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
         >
           API Docs
         </Button>
-        <Typography.Text style={HEADER_TEXT}>{user.data?.username}</Typography.Text>
+        {user.data && (
+          <NavLink
+            to={paths.app.profile.path}
+            style={{ ...HEADER_TEXT, display: "flex", alignItems: "center", gap: 8 }}
+          >
+            <UserOutlined aria-hidden />
+            {user.data.username}
+          </NavLink>
+        )}
         <Button
           icon={<LogoutOutlined />}
           onClick={() => {

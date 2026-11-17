@@ -1,5 +1,5 @@
 // Session: current user, login and logout.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { AuthTokens, User } from "@/types/api";
 
 import { api } from "./api-client";
@@ -27,7 +27,13 @@ export const login = async (credentials: { username: string; password: string })
   return user;
 };
 
-export const useUser = () => useQuery({ queryKey: userQueryKey, queryFn: getUser, staleTime: Infinity });
+export const useUser = () =>
+  useQuery({
+    queryKey: userQueryKey,
+    queryFn: getUser,
+    staleTime: 15_000,
+    refetchInterval: (query) => (query.state.data ? 15_000 : false),
+  });
 
 export const useLogin = () => {
   const queryClient = useQueryClient();
@@ -37,11 +43,28 @@ export const useLogin = () => {
   });
 };
 
+export function useUpdateEmail() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (email: string) => (await api.patch<User>("/auth/me/", { email })).data,
+    async onSuccess(user) {
+      await queryClient.cancelQueries({ queryKey: userQueryKey });
+      queryClient.setQueryData<User | null>(userQueryKey, (current) =>
+        current?.id === user.id ? user : current,
+      );
+    },
+  });
+}
+
+export function clearUserSession(queryClient: QueryClient) {
+  authTokens.clear();
+  // Keep the live session observer attached so protected routes see the logout.
+  queryClient.setQueryData(userQueryKey, null);
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== userQueryKey[0] });
+  queryClient.getMutationCache().clear();
+}
+
 export const useLogout = () => {
   const queryClient = useQueryClient();
-  return () => {
-    authTokens.clear();
-    queryClient.clear();
-    queryClient.setQueryData(userQueryKey, null);
-  };
+  return () => clearUserSession(queryClient);
 };

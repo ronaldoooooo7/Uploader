@@ -3,7 +3,7 @@ import os
 import pytest
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import RefreshToken
+from accounts.authentication import issue_refresh
 
 MIB = 1024 * 1024
 GIB = 1024 * MIB
@@ -32,7 +32,7 @@ def other_user(db):
 
 def client_for(user):
     client = APIClient()
-    client.credentials(HTTP_AUTHORIZATION=f"Bearer {RefreshToken.for_user(user).access_token}")
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_refresh(user).access_token}")
     return client
 
 
@@ -67,3 +67,13 @@ def start_payload(**overrides):
     }
     payload.update(overrides)
     return payload
+
+
+@pytest.fixture
+def admin_user(db):
+    return get_user_model().objects.create_superuser(username="admin", password="pw-admin-123")
+
+
+@pytest.fixture
+def admin_api(admin_user):
+    return client_for(admin_user)

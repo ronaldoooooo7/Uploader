@@ -1,7 +1,8 @@
 # Uploader — project specification (single source of truth)
 
-> Last updated: 2026-11-09 · Status: **phases 0–4 done**; frontend rewritten to the bulletproof-react
-> structure; reader status API now receives the reading file IDs → waiting for strong-machine run 5.
+> Last updated: 2026-11-17 · Status: **phases 0–4 done**; frontend rewritten to the bulletproof-react
+> structure; reader status API receives reading file IDs. Run 7 passed before later changes. The owner accepts
+> the current version as the baseline for new features.
 >
 > This file holds everything an agent needs about the product: purpose, rules, the exact features
 > (every answer the owner gave is written here as a precise feature), the reader contract, decisions,
@@ -32,15 +33,15 @@ The Uploader is a small part of a larger system whose other services are not bui
 | R3 | If a new prompt is not consistent with existing rules/decisions, **ask immediately**: is a rule changing, or is this a new need that does not fit the original goals? Do not silently implement it. |
 | R4 | Every file the agent needs lives in `agent_docs/`. **Approved exception:** tiny pointer files `CLAUDE.md` and `AGENTS.md` at the repo root that only point to `agent_docs/AGENTS.md`. |
 | R5 | `agent_docs/AGENTS.md` explains how agents must work; keep it current. |
-| R6 | The owner's development machine is weak: **do not run Elasticsearch or MinIO on it.** PostgreSQL is required there, with the smallest possible RAM/CPU configuration. |
-| R7 | Heavy/integration tests run on the owner's **strong machine**. The agent prepares the tests; the owner runs them and sends the results back; the agent reviews them. |
-| R8 | The strong machine and the production server run **Ubuntu 24.04**. |
-| R9 | Use git. **Never commit, merge or push until the owner explicitly says so** (each time). |
-| R10 | At the end of every phase that needs the strong machine, the project is dockerized: the system starts with a plain `docker compose up`, the tests with one docker compose command (D18). |
+| R6 | The current development machine may run PostgreSQL, MinIO, and Elasticsearch. Monitor available host RAM before and during database and end-to-end runs. Use low-resource settings and stop test services when done. |
+| R7 | Agents may run integration and end-to-end tests on the current development machine when the local tooling and available RAM permit. Report the environment, tests and results. |
+| R8 | Production targets **Ubuntu 24.04**. Keep shared code and deployment assets portable between Windows development and Ubuntu. Check path separators, filename casing, shell scripts, line endings, and executable permissions where relevant. |
+| R9 | Use a separate Git branch for each feature, based on `develop` once its starting point is established. Merge into `develop` only with the owner's explicit approval. Never merge into `main`. Commit or push only with explicit authorization for that action. |
+| R10 | Keep the system and integration tests runnable via Docker Compose for Ubuntu production and local verification (D18, D48). |
 | R11 | **Always ask questions. If anything is ambiguous, do not do that work** until it is clarified. |
 | R12 | All rules are written down in the relevant `.md` files so agents always know them. |
 | R13 | All critical configuration is set in the `.env` file at the repo root (`.env.example` documents every key) — this includes the UI's settings (`VITE_*`). |
-| R14 | The UI is **English only** — no Persian text anywhere in the UI. Docs are English; the owner may write to the agent in Persian. |
+| R14 | Use English for the UI, documentation, and all replies to the owner. |
 | R15 | **Least resources wins:** when there are two ways to install or run something, choose the one that uses fewer resources (owner, 2026-11-07). |
 | R16 | **Frontend standard:** structure and code follow bulletproof-react (`project-structure.md`) and the senior-frontend skill; no API address is hard-coded in the UI; HTTP through **axios** (owner, 2026-11-09; details F-UI). |
 
@@ -67,12 +68,12 @@ The Uploader is a small part of a larger system whose other services are not bui
 
 | ID | Feature |
 |----|---------|
-| F-HI-1 | Lists **all uploads of all users** (everyone is admin), newest first, paginated. |
+| F-HI-1 | Lists uploads newest first, paginated. Regular users see their own; superusers see all, including records whose uploader was deleted (D50). |
 | F-HI-2 | Each row: name (+ original file name), size, tags, priority, upload state with progress bar, uploaded/total, bytes left and estimated time left; reading state (waiting / reading / done) with **lines read** and **lines accepted**; uploaded by; started at. |
 | F-HI-3 | When an upload in this browser cannot send data, the reason is shown under its progress bar (e.g. storage not reachable / CORS) instead of a silent 0 %. |
 | F-HI-4 | Six summary cards on top: stored (bytes, files), storage free (MinIO capacity), uploads in progress (slots used / max, bytes still to upload, paused), waiting to be read, reading now (file + lines), read (files, total lines read/accepted). |
 | F-HI-5 | An **Upload file** modal (file, name, tags, priority) and an **Edit** modal; **Resume** button on unfinished uploads not running in this tab. Closing the tab during an upload asks for confirmation. |
-| F-HI-6 | **Server-side sorting + filtering of the history table** (D46): every column except Actions is sortable via its header (Name, Size, Tags, Priority, Upload=state, Reading=lines read, Uploaded by, Started; ascending/descending; default stays newest-first). **Sorting is server-side only** — a header click rewrites the `ordering` field of the query state and fires the request immediately (no client-side `.sort()`). The filter bar is **draft state**: an always-visible primary row (Name, Tags chip multi-select (any-of), Started date range, Upload state multi-select, Uploaded by) with right-aligned **Apply** / **Reset** / **Advanced Filters** toggle buttons, and a collapsible advanced panel (hidden by default) holding the Size (MB) and Priority range sliders (antd `Slider range`; Size track 0..1,000,000 MB = 1 TB per owner decision, right handle at the ceiling = no cap, i.e. `size_max` not sent; Priority 0..10, both ends = no bound). Filters reach the server only on **Apply** or **Enter in the Name field** (typing never fires a request; `keepPreviousData` prevents table flicker on refetch). **Reset** clears the applied filters, the drafts, the ordering, and closes the panel. All filters/sorting are query params of `GET /api/uploads/` (whitelisted, invalid values ignored like `state`); tag values are normalized (`split`→`trim`→drop-empty→`join`) in the API layer. Reading has no separate filter — its values are the states queued/reading/read_done already covered by the state filter. Owner request, 2026-11-14 (design approved); filter-bar UX + explicit Apply, 2026-11-15. |
+| F-HI-6 | **Server-side sorting + filtering of the history table** (D46): every column except Actions is sortable via its header (Name, Size, Tags, Priority, Upload=state, Reading=lines read, Uploaded by, Started; ascending/descending; default stays newest-first). **Sorting is server-side only** — a header click rewrites the `ordering` field of the query state and fires the request immediately (no client-side `.sort()`). The filter bar is **draft state**: an always-visible primary row (Name, Tags chip multi-select (any-of), Started date range, Upload state multi-select, Uploaded by) with right-aligned **Apply** / **Reset** / **Advanced Filters** toggle buttons, and a collapsible advanced panel (hidden by default) holding the Size (MB) and Priority range sliders (antd `Slider range`; Size track 0..1,000,000 MB = 1 TB per owner decision, right handle at the ceiling = no cap, i.e. `size_max` not sent; Priority 0..10, both ends = no bound). Applied filters, ordering and pagination are stored in the URL and shared with the Users grid (F-US-5). Filters reach the server only on **Apply** or **Enter in the Name field** (typing never fires a request; `keepPreviousData` prevents table flicker on refetch). **Reset** clears the applied filters, the drafts, the ordering, and closes the panel. All filters/sorting are query params of `GET /api/uploads/` (whitelisted, invalid values ignored like `state`); tag values are normalized (`split`→`trim`→drop-empty→`join`) in the API layer. Reading has no separate filter — its values are the states queued/reading/read_done already covered by the state filter. Owner request, 2026-11-14 (design approved); filter-bar UX + explicit Apply, 2026-11-15. |
 
 ### 3.3 Reader integration (exactly one reader)
 
@@ -99,7 +100,13 @@ The Uploader is a small part of a larger system whose other services are not bui
 
 | ID | Feature |
 |----|---------|
-| F-US-1 | Login page, JWT (access + refresh; refreshed automatically). No roles: every user is an admin. No sign-up: the first admin comes from `.env`, more users via Django admin. |
+| F-US-1 | No public registration. Superusers administer accounts from **Users**. Provisioning generates a strong temporary password and optionally a unique username, with credentials returned once. Existing Django superusers are administrators and other existing accounts are regular users. The first superuser is bootstrapped from `.env`. Django admin keeps user records read-only so account changes run through the revocation flow. |
+| F-US-2 | Newly provisioned accounts, including a new bootstrap admin, must change their password after their first login. Existing accounts keep their passwords and may sign in normally. Pending accounts can identify themselves at `/api/auth/me/`, refresh the limited session, and change their password. Protected application APIs return `403 password_change_required`. React redirects to `/change-password`. |
+| F-US-3 | Lock the username for 15 minutes after 5 consecutive failed login attempts by default, shared across application and Django admin login. Configure with `LOGIN_MAX_FAILURES` and `LOGIN_LOCKOUT_MINUTES`. Password changes revoke previous access and refresh tokens and redirect to login. Deactivation and deletion revoke access immediately on the server. Tokens issued before a user is reactivated stay revoked. On upgrade, existing JWT sessions must sign in again to receive versioned tokens. |
+| F-US-4 | Regular users can only list, see, and use their own upload rows, including per-file aggregates. Superusers can see all. Deactivation or deletion expires unfinished uploads and aborts their multipart sessions in MinIO. The worker retries failed aborts. Completed uploads and their reader states survive deletion, with a nullable uploader reference displayed as **Deleted User**. |
+| F-US-5 | **Users** and **Upload History** share React/Vite grid components and URL logic for paging, sorting, Apply/Reset, name search, state and date ranges. Each table renders its own applicable columns and actions. Admins can activate, deactivate and delete accounts other than their own. |
+| F-US-6 | Authenticated users open **Profile** by selecting their username immediately to the left of **Log out** in the header. The profile shows their username and lets them add, change, or clear their own email address. Email is optional and validated on save. The **Change password** link is on the profile page. The existing forced password-change gate applies. |
+| F-US-7 | Delete and Deactivate check the target account's active upload count. An upload warning and acknowledgement are required only while at least one upload is in the uploading state. If an upload starts after the preview, the API returns `409 active_uploads_require_confirmation` and the dialog requests acknowledgement. Both actions cancel unfinished uploads and preserve completed uploads. |
 | F-DOC-1 | Swagger UI at `/api/docs/`, OpenAPI schema at `/api/schema/` (public inside the network; `API_DOCS_ENABLED=false` turns them off). Every endpoint documented with request/response and error codes. Linked from the UI header (owner request 2026-11-08). |
 | F-UI-1 | UI in English, LTR, Gregorian dates; React + TypeScript + Ant Design. |
 | F-UI-2 | Folder structure = bulletproof-react: `src/app` (provider, router, routes), `src/components` (shared), `src/config` (env, paths), `src/features/<feature>/{api,components,hooks,stores,utils}`, `src/lib` (api-client, auth, react-query), `src/testing`, `src/types`, `src/utils`. Kebab-case file names, `@/` alias, no cross-feature imports, shared → features → app — **enforced by ESLint**. |
@@ -217,7 +224,7 @@ reader                         uploader                              reader stat
 | D8 | One static `X-API-Key` both directions. | owner, 2026-11-07 |
 | D9 | `new_file` 200 / 204 / 409 `file_in_reading` / 401. | owner + agent |
 | D10 | Worker polls the reader; requeue on missing; `read_done` on done. | owner, 2026-11-07 |
-| D11 | No sign-up; admin from `.env`; everyone sees everything; JWT with refresh rotation. | owner approved |
+| D11 | Initial model: no sign-up, admin from `.env`, global access for every account, JWT with refresh rotation. Account access and provisioning are superseded by D50. | owner approved |
 | D12 | Summary cards on top of the history page. | owner, 2026-11-07 |
 | D13 | Generic Elastic table (API sends columns + rows); `ELASTIC_DATA_SOURCE=sample\|elastic`; Elasticsearch is external in production. | owner + agent |
 | D14 | React + Vite + TypeScript + Ant Design; English only. | owner, 2026-11-07 |
@@ -254,6 +261,11 @@ reader                         uploader                              reader stat
 | D45 | Same-origin file transfer (F-UP-10): SigV4 binds the signature to `Host` + path, so a transparent proxy only works if the backend signs the URL with the **UI's own origin** and the proxy forwards the exact path and the original `Host` (nginx: `proxy_pass http://minio:9000;` with **no URI** + `proxy_set_header Host $http_host;`; Vite: bucket entry with `changeOrigin: false`). The dev proxy keeps the browser's original `Host` on **all** routes (mirrors nginx) so `request.get_host()` is the browser's origin. The nginx/Vite location is the **fixed path `/uploads/`** (= the bucket name; owner decision 2026-11-14: no build-time templating — `MINIO_BUCKET` in `.env` stays the setting, the location just has to be kept in sync with it). D1 is not violated: bytes still never touch Django — nginx/Vite only relay them. Verified end-to-end on the dev machine (part URL host = Vite origin, PUT through the proxy → MinIO 200, complete → `queued`). | owner request, 2026-11-14 (options A/B/C presented; A chosen) |
 | D47 | `docker compose up` works with **any** root `.env` (dev-machine or Docker-tuned). The backend/worker service adds an `environment:` block (in the `x-backend` anchor of `docker-compose.yml`) that overrides the `env_file: .env` values with Docker-network hostnames/credentials: `POSTGRES_HOST` (default `postgres`), `MINIO_ENDPOINT` (default `http://minio:9000`), `MINIO_PUBLIC_ENDPOINT` (default `http://localhost:9000`), plus `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` / `MINIO_CORS_ALLOW_ORIGIN` (taken verbatim from the shell env) so the backend signs with the same credentials the `minio` container is started with. When a variable is not set in the shell it falls back to the `.env` value, so a `.env` already tuned for Docker still works. Rationale: the owner's weak dev machine runs the backend with `POSTGRES_HOST=localhost` / `MINIO_ENDPOINT=http://localhost:9000` (runserver + Vite on the host), while the strong machine runs everything in Docker (services reached by container name); one `.env` must serve both. Verified: with a dev-machine `.env` the stack was failing at `wait_for_services` (Postgres at 127.0.0.1) and then at `ensure_bucket` (AccessDenied, backend signed as the `.env` CHANGE-ME credentials while MinIO ran with different ones); after D47 the full stack (postgres healthy, minio, backend healthy, worker, frontend :8080) comes up and `/api/health/` + admin login + `/api/auth/me/` succeed. Owner: could not start the stack, 2026-11-15. |
 | D46 | History-table sort/filter (F-HI-6) is **server-side** (the list is server-paginated, so client-side would only affect the loaded page). `GET /api/uploads/` gains a whitelisted `ordering` key (name/size/tags/priority/state/lines/user/started, `-` prefix = descending, unknown → default `-created_at`) plus filters: `name` (searches display + original name), `tags` (comma-separated, any-of), `user` (username search), `size_min`/`size_max` (megabytes), `priority_min`/`priority_max` (0-10), `started_after`/`started_before` (dates YYYY-MM-DD). Invalid/unknown values are **ignored** (not 400) — matching the existing lenient handling of the `state` filter. `name`/`user` order case-insensitively (`Lower`); `lines` and `user` order nulls last. Reading has no dedicated filter (its values are the queued/reading/read_done states already covered by the state filter). Frontend: antd v6's sorter `field` is the column's `dataIndex` (use `columnKey`), and with a **controlled** `sortOrder` the clear click arrives with `order=null` and no column info — `onSort` must map that to the default ordering or the click cycle desynchronizes and the column dies (owner-reported bug, fixed + covered by `uploads-table.test.tsx`). Started rests at the default ordering, so it uses `sortDirections: ["descend","ascend"]`. Filter state is **draft (local) vs applied (query)**: typing/selecting edits only the draft; the **Apply filters** button commits it to the query (and resets to page 1), so no request fires per keystroke; sorting is the exception — a header click commits `ordering` immediately (it is a discrete action, not free typing). Tag filter values are normalized in the API layer (`flatMap` on `,` → `trim` → drop-empty → `join`) before being sent. Row size stays constant while sorting/filtering: Upload/Reading cells render a fixed 3-line layout at a fixed width (empty lines are `visibility:hidden` placeholders) and the table is `tableLayout="fixed"` with an explicit width on every column (owner request 2026-11-15: no jumping table). | owner request, 2026-11-14 (design table approved) |
+| D48 | Full-stack Compose uses `.env.docker` via `make up` or `make up-build`. Infrastructure-only Compose uses `.env.local` via `make infra-up`. See the 2026-11-16 change log for verification. | owner request, 2026-11-16 |
+| D49 | The owner accepts the current uploader as the baseline for new features. Local databases and end-to-end testing are permitted with RAM monitoring. Develop with Windows/Ubuntu portability in mind and integrate approved feature branches into `develop` (R6–R9). Use RTK for command output in Codex across projects, with project instructions kept in `agent_docs/`. | owner direction, 2026-11-17 |
+| D50 | Keep React + Vite. Existing superusers remain administrators. Other existing users have regular access. Only new accounts require first-login password changes. The user-management feature branch starts from `develop`, created from `test`, and was approved for merge into `develop`. | owner clarification and approval, 2026-11-17 |
+| D51 | Add a read-only profile for all users and warn administrators about active uploads before account deletion (F-US-6/7). | owner request, 2026-11-17 |
+| D52 | Enable self-service email editing on the Profile page and use English for all replies. | owner requests, 2026-11-17 |
 
 ---
 
@@ -281,14 +293,13 @@ docker-compose.yml      system: postgres, minio, backend, worker, frontend(nginx
 docker-compose.test.yml test stack + test runner → test_results/
 backend/                Django project: core, accounts, uploads, reader, elastic
 frontend/               React app (bulletproof-react layout, F-UI-2)
-test_results/           test output from the strong machine (git-ignored)
+test_results/           integration test output (git-ignored)
 agent_docs/             agent documentation (this folder)
 ```
 
 Environments:
-- **Weak dev machine** (where the agent runs): Windows Server 2022, 4 vCPU, 7.8 GB RAM; Python 3.14,
-  portable PostgreSQL 16.15 and Node 22.23.4 (`dev_environment.md`); no Docker; never MinIO/Elasticsearch.
-- **Strong test machine** and **production**: Ubuntu 24.04 + Docker.
+- **Development**: current Windows host, with local database and end-to-end testing permitted. Check installed tools and available RAM before starting services.
+- **Production**: Ubuntu 24.04 + Docker.
 
 ---
 
@@ -320,7 +331,10 @@ Full, always up to date: Swagger `/api/docs/`. Errors are always `{"code", "deta
 |--------|------|------|---------|
 | GET | `/api/health/` | — | process + PostgreSQL up |
 | POST | `/api/auth/token/`, `/api/auth/token/refresh/` | — | login, refresh (rotating) |
-| GET | `/api/auth/me/` | JWT | current user |
+| GET / PATCH | `/api/auth/me/` | JWT | read the current account / update its email address |
+| POST | `/api/auth/password/` | JWT | change own password and revoke previous tokens |
+| GET / POST | `/api/auth/users/` | Superuser JWT | list and filter users / provision a user |
+| GET / PATCH / DELETE | `/api/auth/users/{id}/` | Superuser JWT | deletion preview / activate or deactivate / confirm and delete |
 | GET / POST | `/api/uploads/` | JWT | history (`?page&page_size&state&ordering&name&tags&user&size_min&size_max&priority_min&priority_max&started_after&started_before`, D46) / start (429, 507) |
 | GET / PATCH | `/api/uploads/{id}/` | JWT | details / edit (409 `not_editable`) |
 | POST | `/api/uploads/{id}/parts/` · `progress/` · `resume/` · `complete/` | JWT | upload session |
@@ -348,7 +362,8 @@ image at build time (rebuild after changing).
 | 2 | Reader queue, status polling, requeue | done (run 2) |
 | 3 | Elasticsearch layer, sample data, stats | done (run 3) |
 | 4 | React UI, full docker | done (run 4); CORS fix + Swagger after the owner's manual test |
-| 4b | Frontend rewrite (D43) + reader status input (D42) | built 2026-11-09; waiting for run 5 |
+| 4b | Frontend rewrite (D43) + reader status input (D42) | built 2026-11-09; run 7 passed before later changes |
+| 5 | User management (D50) | implemented on `codex/user-management`; approved for `develop` |
 
 ---
 

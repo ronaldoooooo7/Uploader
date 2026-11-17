@@ -6,7 +6,7 @@ import { Navigate, useLocation } from "react-router-dom";
 import { paths } from "@/config/paths";
 
 import { onLoggedOut } from "./api-client";
-import { userQueryKey, useUser } from "./auth";
+import { clearUserSession, useUser } from "./auth";
 
 /** Shows its children only to a logged-in user; a server problem does not log the user out. */
 export function ProtectedRoute({ children }: { children: ReactNode }) {
@@ -14,7 +14,7 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const location = useLocation();
 
-  useEffect(() => onLoggedOut(() => queryClient.setQueryData(userQueryKey, null)), [queryClient]);
+  useEffect(() => onLoggedOut(() => clearUserSession(queryClient)), [queryClient]);
 
   if (user.isPending) {
     return (
@@ -40,7 +40,12 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     );
   }
   if (!user.data) {
-    return <Navigate to={paths.auth.login.getHref(location.pathname)} replace />;
+    const redirectTo =
+      location.pathname === paths.auth.password.path ? undefined : location.pathname + location.search;
+    return <Navigate to={paths.auth.login.getHref(redirectTo)} replace />;
+  }
+  if (user.data.force_password_change && location.pathname !== paths.auth.password.path) {
+    return <Navigate to={paths.auth.password.path} replace />;
   }
   return children;
 }

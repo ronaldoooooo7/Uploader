@@ -1,33 +1,23 @@
 import {
-  ClearOutlined,
   DownOutlined,
   EditOutlined,
   PlayCircleOutlined,
-  SearchOutlined,
   UploadOutlined,
   UpOutlined,
 } from "@ant-design/icons";
-import {
-  Alert,
-  App,
-  Button,
-  Card,
-  DatePicker,
-  Flex,
-  Input,
-  Select,
-  Slider,
-  Space,
-  Table,
-  Tag,
-  Tooltip,
-  Typography,
-} from "antd";
-import type { ColumnsType, TablePaginationConfig } from "antd/es/table";
-import type { SorterResult } from "antd/es/table/interface";
-import dayjs, { type Dayjs } from "dayjs";
+import { Alert, App, Button, Card, Flex, Input, Select, Slider, Space, Tag, Tooltip, Typography } from "antd";
+import type { ColumnsType } from "antd/es/table";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { DataGrid, GridFilterBar } from "@/components/ui/data-grid";
+import {
+  DEFAULT_GRID_ORDERING,
+  gridFilterParams,
+  readGridFilters,
+  useGridDraft,
+  useGridQuery,
+  type GridFilters,
+} from "@/lib/use-grid-query";
 import { VisuallyHidden } from "@/components/ui/visually-hidden";
 import { describeError } from "@/lib/api-error";
 import type { Upload, UploadState } from "@/types/api";
@@ -54,11 +44,9 @@ interface UploadsTableProps {
  * user clicks **Apply** (or Reset clears both), so typing never fires a request. Sorting is
  * different: a header click is an explicit, discrete action and applies immediately.
  */
-interface FilterDraft {
-  name: string;
+interface FilterDraft extends GridFilters<UploadState> {
   tags: string[];
   user: string;
-  states: UploadState[];
   sizeMinMb: number | null;
   sizeMaxMb: number | null;
   priorityMin: number | null;
@@ -84,8 +72,6 @@ const DEFAULT_DRAFT: FilterDraft = {
   startedBefore: null,
 };
 
-const DEFAULT_ORDERING = "-started"; // newest first (F-HI-1)
-
 /** Display ceiling of the size range slider (1 TB, owner decision 2026-11-15). With the right
  *  handle at the ceiling the size has no cap: `sizeMaxMb` stays null and is not sent. */
 const SIZE_SLIDER_MAX_MB = 1_000_000;
@@ -108,11 +94,25 @@ const STATE_OPTIONS = (
   ["uploading", "paused", "queued", "reading", "read_done", "expired"] as UploadState[]
 ).map((value) => ({ value, label: value }));
 
-const DAY = "YYYY-MM-DD";
+function readFilters(params: URLSearchParams): FilterDraft {
+  const number = (key: string) => {
+    const raw = params.get(key);
+    return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
+  };
+  return {
+    ...readGridFilters(params, STATE_OPTIONS),
+    tags: params.get("tags")?.split(",").filter(Boolean) ?? [],
+    user: params.get("user") ?? "",
+    sizeMinMb: number("size_min"),
+    sizeMaxMb: number("size_max"),
+    priorityMin: number("priority_min"),
+    priorityMax: number("priority_max"),
+  };
+}
 
 function filtersActive(f: AppliedFilters): boolean {
   return (
-    f.ordering !== DEFAULT_ORDERING ||
+    f.ordering !== DEFAULT_GRID_ORDERING ||
     f.name.trim() !== "" ||
     f.tags.some((t) => t.trim() !== "") ||
     f.user.trim() !== "" ||
@@ -128,10 +128,9 @@ function filtersActive(f: AppliedFilters): boolean {
 
 export function UploadsTable({ onChanged }: UploadsTableProps) {
   const { message } = App.useApp();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [applied, setApplied] = useState<AppliedFilters>({ ...DEFAULT_DRAFT, ordering: DEFAULT_ORDERING });
-  const [draft, setDraft] = useState<FilterDraft>(DEFAULT_DRAFT);
+  const grid = useGridQuery();
+  const applied = readFilters(grid.params);
+  const [draft, setDraft] = useGridDraft(applied);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [editing, setEditing] = useState<Upload | null>(null);
@@ -139,22 +138,31 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
   const resumeTarget = useRef<Upload | null>(null);
 
   const patchDraft = (changes: Partial<FilterDraft>) => setDraft((prev) => ({ ...prev, ...changes }));
-
-  // Apply: the only way the draft reaches the query (besides Reset, which clears both).
-  // Enter in the Name field and the Advanced Filters toggle reuse it.
-  const applyFilters = () => {
-    setApplied((prev) => ({ ...draft, ordering: prev.ordering }));
-    setPage(1);
-  };
-
+  const applyFilters = () =>
+    grid.apply({
+      ...gridFilterParams(draft),
+      tags: draft.tags
+        .map((tag) => tag.trim())
+        .filter(Boolean)
+        .join(","),
+      user: draft.user.trim(),
+      size_min: draft.sizeMinMb,
+      size_max: draft.sizeMaxMb,
+      priority_min: draft.priorityMin,
+      priority_max: draft.priorityMax,
+    });
   const resetFilters = () => {
-    setApplied({ ...DEFAULT_DRAFT, ordering: DEFAULT_ORDERING });
-    setDraft(DEFAULT_DRAFT);
+    grid.reset();
+    setDraft(() => DEFAULT_DRAFT);
     setAdvancedOpen(false);
-    setPage(1);
   };
 
-  const query: UploadsQuery = useMemo(() => ({ page, pageSize, ...applied }), [page, pageSize, applied]);
+  const query: UploadsQuery = {
+    page: grid.page,
+    pageSize: grid.pageSize,
+    ...applied,
+    ordering: grid.ordering,
+  };
   const uploads = useUploads(query);
   const jobs = useUploadJobs((state) => state.jobs);
   useLeavePageWarning();
@@ -191,47 +199,7 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
     }
   };
 
-  // antd v6: header clicks cycle ascend -> descend -> (clear); the clear click arrives with
-  // order=null and no column info, and a pagination change re-fires onChange with the ACTIVE
-  // sorter. Both must be handled or, with a controlled sortOrder, the cycle desynchronizes and
-  // the column stops responding (the owner's "after a few clicks it dies" bug):
-  //  - clear click -> back to the default ordering;
-  //  - same ordering as now (pagination re-fire) -> no-op, so the page is NOT reset.
-  // Sorting is server-side only: this just rewrites `ordering` in the query state.
-  const onSort = (
-    _pagination: TablePaginationConfig,
-    _filtersArg: unknown,
-    sorter: SorterResult<Upload> | SorterResult<Upload>[],
-  ) => {
-    const single = Array.isArray(sorter) ? sorter[0] : sorter;
-    if (!single || !single.order) {
-      if (applied.ordering !== DEFAULT_ORDERING) {
-        setApplied((prev) => ({ ...prev, ordering: DEFAULT_ORDERING }));
-        setPage(1);
-      }
-      return;
-    }
-    // `field` is the column's dataIndex; key-only columns carry their identity in columnKey.
-    const columnId = single.columnKey ?? (typeof single.field === "string" ? single.field : undefined);
-    const key = columnId !== undefined ? SORT_KEYS[String(columnId)] : undefined;
-    if (!key) return;
-    const next = (single.order === "descend" ? "-" : "") + key;
-    if (next !== applied.ordering) {
-      setApplied((prev) => ({ ...prev, ordering: next }));
-      setPage(1);
-    }
-  };
-
-  const sortOrderFor = (columnKey: string) => {
-    if (applied.ordering === columnKey) return "ascend" as const;
-    if (applied.ordering === `-${columnKey}`) return "descend" as const;
-    return null;
-  };
-
-  const dateRange: [Dayjs | null, Dayjs | null] = [
-    draft.startedAfter ? dayjs(draft.startedAfter) : null,
-    draft.startedBefore ? dayjs(draft.startedBefore) : null,
-  ];
+  const sortOrderFor = grid.sortOrderFor;
 
   // The sliders always carry a concrete [min, max]; the draft stays null until a handle
   // actually moves away from the track end, so "unfiltered" and "filtered to 0..N" differ.
@@ -318,7 +286,7 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
       sorter: true,
       sortOrder: sortOrderFor("user"),
       width: 130,
-      render: (value: string | null) => value ?? "\u2014",
+      render: (value: string | null) => value ?? "Deleted User",
     },
     {
       title: "Started",
@@ -365,82 +333,47 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
           click for sorting). Primary row is always visible; the range sliders live in a
           collapsible "Advanced Filters" panel. Enter in the Name field also applies. */}
       <Flex vertical gap={8} style={{ marginBottom: 16 }}>
-        <Flex wrap="wrap" gap={8} align="center">
-          <Input
-            allowClear
-            prefix={<SearchOutlined />}
-            placeholder="Name"
-            style={{ width: 200 }}
-            value={draft.name}
-            aria-label="Filter by name"
-            onChange={(e) => patchDraft({ name: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") applyFilters();
-            }}
-          />
-          <Select
-            mode="tags"
-            tokenSeparators={[","]}
-            open={false}
-            allowClear
-            placeholder="Tags (type + Enter)"
-            style={{ minWidth: 200, maxWidth: 320 }}
-            value={draft.tags}
-            aria-label="Filter by tags"
-            onChange={(tags: string[]) => patchDraft({ tags })}
-          />
-          <DatePicker.RangePicker
-            allowClear
-            format={DAY}
-            value={dateRange}
-            onChange={(range) =>
-              patchDraft({
-                startedAfter: range?.[0] ? range[0].format(DAY) : null,
-                startedBefore: range?.[1] ? range[1].format(DAY) : null,
-              })
-            }
-          />
-          <Select
-            mode="multiple"
-            allowClear
-            placeholder="Upload state"
-            aria-label="Filter by upload state"
-            style={{ minWidth: 190 }}
-            value={draft.states}
-            options={STATE_OPTIONS}
-            maxTagCount="responsive"
-            onChange={(states: UploadState[]) => patchDraft({ states })}
-          />
-          <Input
-            allowClear
-            placeholder="Uploaded by"
-            style={{ width: 140 }}
-            value={draft.user}
-            aria-label="Filter by uploader"
-            onChange={(e) => patchDraft({ user: e.target.value })}
-          />
-          <Flex gap={8} style={{ marginLeft: "auto" }} align="center">
-            <Button type="primary" onClick={applyFilters}>
-              Apply
-            </Button>
+        <GridFilterBar
+          draft={draft}
+          onChange={patchDraft}
+          onApply={applyFilters}
+          onReset={resetFilters}
+          active={filtersActive({ ...applied, ordering: grid.ordering })}
+          states={STATE_OPTIONS}
+          stateLabel="Upload state"
+          beforeDate={
+            <Select
+              mode="tags"
+              tokenSeparators={[","]}
+              open={false}
+              allowClear
+              placeholder="Tags (type + Enter)"
+              style={{ minWidth: 200, maxWidth: 320 }}
+              value={draft.tags}
+              aria-label="Filter by tags"
+              onChange={(tags: string[]) => patchDraft({ tags })}
+            />
+          }
+          extra={
+            <Input
+              allowClear
+              placeholder="Uploaded by"
+              style={{ width: 140 }}
+              value={draft.user}
+              aria-label="Filter by uploader"
+              onChange={(event) => patchDraft({ user: event.target.value })}
+            />
+          }
+          actions={
             <Button
-              type="text"
-              icon={<ClearOutlined />}
-              disabled={!filtersActive(applied)}
-              onClick={resetFilters}
-            >
-              Reset
-            </Button>
-            <Button
-              type="default"
               icon={advancedOpen ? <UpOutlined /> : <DownOutlined />}
               aria-expanded={advancedOpen}
               onClick={() => setAdvancedOpen((open) => !open)}
             >
               Advanced Filters
             </Button>
-          </Flex>
-        </Flex>
+          }
+        />
         {advancedOpen && (
           <Flex
             vertical
@@ -502,28 +435,15 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
           role="alert"
         />
       )}
-      <Table<Upload>
-        rowKey="id"
-        size="middle"
-        loading={uploads.isPending}
+      <DataGrid
+        grid={grid}
         columns={columns}
-        dataSource={uploads.data?.results ?? []}
-        // Fixed layout: column widths are set on every column, so rows swapping in/out
-        // (sort, filter, pagination) never changes the table's size.
-        tableLayout="fixed"
-        scroll={{ x: 1490 }}
-        onChange={onSort}
-        pagination={{
-          current: page,
-          pageSize,
-          total: uploads.data?.count ?? 0,
-          showSizeChanger: true,
-          showTotal: (count) => `${count} files`,
-          onChange: (nextPage, nextSize) => {
-            setPage(nextSize !== pageSize ? 1 : nextPage);
-            setPageSize(nextSize);
-          },
-        }}
+        rows={uploads.data?.results ?? []}
+        total={uploads.data?.count ?? 0}
+        loading={uploads.isPending}
+        itemLabel="files"
+        width={1490}
+        sortKeys={SORT_KEYS}
       />
       <input
         ref={resumeInput}

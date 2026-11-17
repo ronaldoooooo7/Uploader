@@ -36,6 +36,7 @@ export function createApiClient(baseURL: string = env.API_URL): AxiosInstance {
     refreshing ??= client
       .post<{ access: string; refresh?: string }>("/auth/token/refresh/", { refresh }, { skipAuth: true })
       .then(({ data }) => {
+        if (authTokens.refresh() !== refresh) return false;
         authTokens.set(data.access, data.refresh);
         return true;
       })

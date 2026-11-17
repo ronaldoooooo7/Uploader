@@ -24,11 +24,3 @@ NOT_FOUND = error("`not_found`.")
 
 class HealthSerializer(serializers.Serializer):
     status = serializers.CharField()
-
-
-class MeSerializer(serializers.Serializer):
-    id = serializers.IntegerField()
-    username = serializers.CharField()
-    email = serializers.CharField()
-    date_joined = serializers.DateTimeField()
-    last_login = serializers.DateTimeField(allow_null=True)

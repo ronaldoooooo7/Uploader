@@ -35,13 +35,26 @@ def call(http, method, path, token=None, body=None, api_key=None):
 
 
 @pytest.fixture(scope="module")
-def token(http):
-    status, data = call(
-        http,
-        "POST",
-        "/api/auth/token/",
-        body={"username": os.environ["ADMIN_USERNAME"], "password": os.environ["ADMIN_PASSWORD"]},
-    )
+def admin_credentials(http):
+    username = os.environ["ADMIN_USERNAME"]
+    initial = os.environ["ADMIN_PASSWORD"]
+    updated = initial + "-e2e-updated"
+    status, data = call(http, "POST", "/api/auth/token/", body={"username": username, "password": initial})
+    if status == 200:
+        access = data["access"]
+        status, me = call(http, "GET", "/api/auth/me/", access)
+        assert status == 200
+        if not me["force_password_change"]:
+            return {"username": username, "password": initial}
+        assert call(http, "GET", "/api/uploads/", access)[0] == 403
+        assert call(http, "POST", "/api/auth/password/", access,
+                    {"current_password": initial, "password": updated})[0] == 204
+    return {"username": username, "password": updated}
+
+
+@pytest.fixture(scope="module")
+def token(http, admin_credentials):
+    status, data = call(http, "POST", "/api/auth/token/", body=admin_credentials)
     assert status == 200, data
     return data["access"]
 
@@ -93,7 +106,7 @@ FRONT = os.environ.get("E2E_FRONTEND_URL", "").rstrip("/")
 
 @pytest.mark.skipif(not FRONT, reason="E2E_FRONTEND_URL is not set")
 def test_ui_is_served_by_nginx(http):
-    for path in ("/", "/elastic", "/login"):  # SPA routes all return the app
+    for path in ("/", "/elastic", "/login", "/users", "/change-password"):  # SPA routes all return the app
         response = http.request("GET", FRONT + path)
         assert response.status == 200
         page = response.data.decode()
@@ -102,13 +115,13 @@ def test_ui_is_served_by_nginx(http):
 
 
 @pytest.mark.skipif(not FRONT, reason="E2E_FRONTEND_URL is not set")
-def test_api_and_admin_through_nginx(http):
+def test_api_and_admin_through_nginx(http, admin_credentials):
     response = http.request("GET", FRONT + "/api/health/")
     assert response.status == 200 and json.loads(response.data) == {"status": "ok"}
     login = http.request(
         "POST",
         FRONT + "/api/auth/token/",
-        body=json.dumps({"username": os.environ["ADMIN_USERNAME"], "password": os.environ["ADMIN_PASSWORD"]}),
+        body=json.dumps(admin_credentials),
         headers={"Content-Type": "application/json"},
     )
     assert login.status == 200 and "access" in json.loads(login.data)
@@ -171,3 +184,47 @@ def test_reader_flow_through_the_running_stack(http, token):
     assert status == 200
     assert (detail["state"], detail["lines_read"], detail["lines_accepted"]) == ("read_done", 7, 6)
     assert call(http, "POST", "/api/reader/new_file/", api_key="wrong-key")[0] == 401
+
+
+def test_deactivation_revokes_presigned_part_and_preserves_completed_upload(http, token):
+    created_status, created = call(http, "POST", "/api/auth/users/", token, {})
+    assert created_status == 201, created
+    account = created["user"]
+    credentials = {"username": account["username"], "password": created["password"]}
+    status, session = call(http, "POST", "/api/auth/token/", body=credentials)
+    assert status == 200, session
+    password = credentials["password"] + "-updated"
+    assert call(http, "POST", "/api/auth/password/", session["access"], {
+        "current_password": credentials["password"], "password": password,
+    })[0] == 204
+    status, session = call(http, "POST", "/api/auth/token/", body={**credentials, "password": password})
+    assert status == 200, session
+    access = session["access"]
+
+    content = os.urandom(MIB)
+    ids = []
+    signed_urls = []
+    for filename in ("retained.bin", "revoked.bin"):
+        status, started = call(http, "POST", "/api/uploads/", access, {
+            "filename": filename, "size": len(content), "last_modified": 1, "priority": 1,
+        })
+        assert status == 201, started
+        upload_id = started["upload"]["id"]
+        ids.append(upload_id)
+        status, parts = call(http, "POST", f"/api/uploads/{upload_id}/parts/", access, {"part_numbers": [1]})
+        assert status == 200, parts
+        url = parts["parts"][0]["url"]
+        signed_urls.append(url)
+        put_part(url, content)
+    completed, unfinished = ids
+    assert call(http, "POST", f"/api/uploads/{completed}/complete/", access)[0] == 200
+
+    account_url = f"/api/auth/users/{account['id']}/"
+    assert call(http, "PATCH", f"{account_url}?confirm_active_uploads=true", token, {"is_active": False})[0] == 200
+    assert call(http, "GET", "/api/auth/me/", access)[0] == 401
+    assert call(http, "POST", "/api/auth/token/refresh/", body={"refresh": session["refresh"]})[0] == 401
+    assert http.request("PUT", signed_urls[-1], body=content).status == 404
+    assert call(http, "GET", f"/api/uploads/{unfinished}/", token)[1]["state"] == "expired"
+    assert call(http, "DELETE", account_url, token)[0] == 204
+    status, retained = call(http, "GET", f"/api/uploads/{completed}/", token)
+    assert status == 200 and retained["created_by"] is None and retained["uploaded_at"]
