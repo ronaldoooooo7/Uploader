@@ -10,6 +10,7 @@ export const paths = {
     },
   },
   app: {
+    offlineTechnology: { path: "/offline-technology-property" },
     users: { path: "/users" },
     profile: { path: "/profile" },
     uploads: { path: "/", getHref: () => "/" },

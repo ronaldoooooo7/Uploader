@@ -112,6 +112,13 @@ The Uploader is a small part of a larger system whose other services are not bui
 | F-UI-2 | Folder structure = bulletproof-react: `src/app` (provider, router, routes), `src/components` (shared), `src/config` (env, paths), `src/features/<feature>/{api,components,hooks,stores,utils}`, `src/lib` (api-client, auth, react-query), `src/testing`, `src/types`, `src/utils`. Kebab-case file names, `@/` alias, no cross-feature imports, shared → features → app — **enforced by ESLint**. |
 | F-UI-3 | One axios client (`src/lib/api-client.ts`) with base URL from `VITE_API_URL` (root `.env`, default `/api`); per-feature request files (`get-*.ts` = fetcher + query options + hook, react-query); presigned MinIO URLs through a separate axios instance. No endpoint host in code. |
 
+### 3.6 Offline technology property
+
+| ID | Feature |
+|----|---------|
+| F-OT-1 | Signed-in users can create, list, edit, and delete shared website path pattern and technology pairs. The table uses the shared grid with separate case-insensitive substring filters, sorting, and pagination. Manual create and edit forms provide distinct autocomplete suggestions for both fields. |
+| F-OT-2 | CSV import accepts UTF-8 records with exactly two columns, `pattern,technology`, with an optional header. Limit is 10 MiB per file on the client and server. Values are trimmed and case-folded to lowercase for storage and display. The field limits are 512 characters for path patterns and 128 for technologies. An exact pattern-and-technology pair is unique. Imports bulk insert new pairs, count duplicates across the file and database, and roll back when a row is malformed. |
+
 ---
 
 ## 4. Reader contract (v2 — share with the reader team)
@@ -266,6 +273,7 @@ reader                         uploader                              reader stat
 | D50 | Keep React + Vite. Existing superusers remain administrators. Other existing users have regular access. Only new accounts require first-login password changes. The user-management feature branch starts from `develop`, created from `test`, and was approved for merge into `develop`. | owner clarification and approval, 2026-11-17 |
 | D51 | Add a read-only profile for all users and warn administrators about active uploads before account deletion (F-US-6/7). | owner request, 2026-11-17 |
 | D52 | Enable self-service email editing on the Profile page and use English for all replies. | owner requests, 2026-11-17 |
+| D53 | The offline technology catalog is shared by signed-in users. A normalized lowercase pair identifies a duplicate across manual writes and CSV imports. Existing case variants are merged by migration. Suggestions use case-insensitive prefix matching with up to 12 distinct results per field. CSV headers are optional, and the supplied sample includes one. | owner feature request, 2026-11-17 |
 
 ---
 
@@ -339,6 +347,10 @@ Full, always up to date: Swagger `/api/docs/`. Errors are always `{"code", "deta
 | GET / PATCH | `/api/uploads/{id}/` | JWT | details / edit (409 `not_editable`) |
 | POST | `/api/uploads/{id}/parts/` · `progress/` · `resume/` · `complete/` | JWT | upload session |
 | GET | `/api/stats/` | JWT | summary cards |
+| GET / POST | `/api/offline-technology-properties/` | JWT | List and filter properties / create a pair |
+| GET / PUT / PATCH / DELETE | `/api/offline-technology-properties/{id}/` | JWT | Read, update, or remove a pair |
+| POST | `/api/offline-technology-properties/import/` | JWT | Import CSV and return total, inserted, and duplicate counts |
+| GET | `/api/offline-technology-properties/suggestions/` | JWT | Get up to 12 distinct prefix matches for `field` and `q` |
 | GET | `/api/elastic/records/` | JWT | Elastic table (503 with reason) |
 | POST | `/api/reader/new_file/` | `X-API-Key` | reader queue (§4.1) |
 | GET | `/api/schema/`, `/api/docs/` | — | OpenAPI / Swagger |
@@ -364,6 +376,7 @@ image at build time (rebuild after changing).
 | 4 | React UI, full docker | done (run 4); CORS fix + Swagger after the owner's manual test |
 | 4b | Frontend rewrite (D43) + reader status input (D42) | built 2026-11-09; run 7 passed before later changes |
 | 5 | User management (D50) | implemented on `codex/user-management`; approved for `develop` |
+| 6 | Offline technology property | implemented on `codex/offline-technology-property`; approved for `develop` |
 
 ---
 

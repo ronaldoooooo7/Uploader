@@ -4,7 +4,7 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
-## 2026-11-17 — Phase 5 — User management and local review
+## 2026-11-17 — Phases 5–6 — User management, offline technology property, and local review
 
 ### Added / Changed / Fixed
 - Added administrator-only account provisioning with temporary credentials, mandatory password changes for new accounts, and a 15-minute lockout after five failed attempts. Password changes, deactivation, and deletion revoke access and refresh tokens. Older JWT sessions require a fresh sign-in after upgrade.
@@ -13,16 +13,20 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 - Created `develop` from `test` and `codex/user-management` from `develop`. Configured RTK 1.2.0 globally for Codex and updated the development rules for local testing with RAM monitoring, Ubuntu 24.04 production, and feature branches.
 - Started the localhost Windows preview at `http://127.0.0.1:8080/` with PostgreSQL, Django, the worker, React, PGSTY Silo storage, and sample Elasticsearch data. The storage console is on port 9001.
 
+- Added **Offline technology property** with shared table controls, manual CRUD, and a downloadable CSV sample. CSV import enforces the 10 MiB limit on both sides and reports exact inserted and duplicate counts. Manual writes and CSV imports normalize both fields to lowercase. PostgreSQL enforces normalized casing and pair uniqueness. Existing case variants are merged by migration. Both fields offer live, distinct prefix suggestions. Malformed imports roll back.
+
 ### Decisions
-- D49–D52 cover the development workflow, React + Vite, existing account roles, first-login password changes for new accounts, Profile, active upload warnings, and English-only communication.
+- D49–D52 cover the development workflow, React + Vite, existing account roles, first-login password changes for new accounts, Profile, active upload warnings, and English-only communication. D53 defines shared catalog access, pair uniqueness, and the CSV format.
 
 ### Tests
 - Passed 194 backend unit tests on PostgreSQL 16 for the initial module, 10 focused backend tests after the follow-up changes, and all 64 frontend tests. Django checks, migration consistency, OpenAPI schema, frontend static checks, and the production build passed.
 - Chrome verified account provisioning, first-login password changes, role guards, URL filters and sorting, Profile navigation and email edits, and idle versus active upload warnings. It also verified automatic sign-out after deactivation.
 - Verified RTK configuration, preview and storage console reachability, storage authentication and capacity, CORS, presigned multipart upload, and rejection of a part URL after abort. The full Docker Compose suite remains pending.
 
+- Offline technology verification passed in Chrome for CRUD, the sample download, CSV totals, the upload cap, filtering, and sorting. Eleven focused PostgreSQL and OpenAPI tests passed after adding case normalization and autocomplete. Chrome verified both live dropdowns and mixed-case duplicate rejection. A migration check verified that existing case variants merge while distinct rows are retained. The full backend suite had 193 passes and seven existing Reader failures, reproduced on develop at `b40dc85`. All 64 frontend tests and the build passed.
+
 ### Next
-- The owner approved merging `codex/user-management` into `develop`. The local preview remains available for manual checks.
+- The owner approved merging `codex/user-management` into `develop`. The owner approved merging `codex/offline-technology-property` into `develop`. The local preview remains available.
 - Run the full Docker Compose integration suite on a Docker host.
 
 ---
