@@ -3,6 +3,7 @@ import {
   CloudUploadOutlined,
   DatabaseOutlined,
   LogoutOutlined,
+  TagsOutlined,
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
@@ -38,6 +39,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
             items={[
               { key: paths.app.uploads.path, icon: <CloudUploadOutlined />, label: "Upload History" },
               { key: paths.app.elastic.path, icon: <DatabaseOutlined />, label: "Elastic Data" },
+              {
+                key: paths.app.offlineTechnology.path,
+                icon: <TagsOutlined />,
+                label: "Offline technology property",
+              },
               ...(user.data?.is_superuser
                 ? [{ key: paths.app.users.path, icon: <TeamOutlined />, label: "Users" }]
                 : []),

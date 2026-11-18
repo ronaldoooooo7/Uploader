@@ -32,6 +32,14 @@ EXPECTED_OPERATIONS = {
     ("get", "/api/stats/"),
     ("post", "/api/reader/new_file/"),
     ("get", "/api/elastic/records/"),
+    ("get", "/api/offline-technology-properties/"),
+    ("post", "/api/offline-technology-properties/"),
+    ("get", "/api/offline-technology-properties/{id}/"),
+    ("put", "/api/offline-technology-properties/{id}/"),
+    ("patch", "/api/offline-technology-properties/{id}/"),
+    ("delete", "/api/offline-technology-properties/{id}/"),
+    ("post", "/api/offline-technology-properties/import/"),
+    ("get", "/api/offline-technology-properties/suggestions/"),
 }
 
 

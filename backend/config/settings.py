@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "core",
     "accounts",
+    "offline_technology",
     "uploads",
     "reader",
     "elastic",

@@ -12,6 +12,7 @@ urlpatterns = [
     path("api/uploads/", include("uploads.urls")),
     path("api/stats/", StatsView.as_view(), name="stats"),
     path("api/reader/", include("reader.urls")),
+    path("api/offline-technology-properties/", include("offline_technology.urls")),
     path("api/elastic/", include("elastic.urls")),
 ]
 
