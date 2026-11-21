@@ -35,7 +35,10 @@ class Command(BaseCommand):
             for sig in (signal.SIGTERM, signal.SIGINT):
                 signal.signal(sig, lambda *_: stop.set())
         tick = settings.WORKER_TICK_SECONDS
-        logger.info("Worker started (tick %ss).", tick)
+        logger.info(
+            "Worker started (tick %ss, Reader status interval %s minutes; polls only while a file is reading).",
+            tick, settings.READER["POLL_INTERVAL_MINUTES"],
+        )
         while not stop.is_set():
             result = run_jobs()
             uploads = result["uploads"]

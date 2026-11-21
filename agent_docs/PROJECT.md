@@ -72,6 +72,7 @@ The Uploader is a small part of a larger system whose other services are not bui
 | F-HI-2 | Each row: name (+ original file name), size, tags, priority, upload state with progress bar, uploaded/total, bytes left and estimated time left; reading state (waiting / reading / done) with **lines read** and **lines accepted**; uploaded by; started at. |
 | F-HI-3 | When an upload in this browser cannot send data, the reason is shown under its progress bar (e.g. storage not reachable / CORS) instead of a silent 0 %. |
 | F-HI-4 | Six summary cards on top: stored (bytes, files), storage free (MinIO capacity), uploads in progress (slots used / max, bytes still to upload, paused), waiting to be read, reading now (file + lines), read (files, total lines read/accepted). |
+| F-HI-7 | A Refresh button in the Upload History card checks Reader status immediately and then reloads only the current history query, preserving filters, sorting and pagination. It shows loading while running; API failures show a warning and still reload stored history. It does not reload the browser or explicitly refresh the summary cards. Existing page-entry checks and background refreshes continue. |
 | F-HI-5 | An **Upload file** modal (file, name, tags, priority) and an **Edit** modal; **Resume** button on unfinished uploads not running in this tab. Closing the tab during an upload asks for confirmation. |
 | F-HI-6 | **Server-side sorting + filtering of the history table** (D46): every column except Actions is sortable via its header (Name, Size, Tags, Priority, Upload=state, Reading=lines read, Uploaded by, Started; ascending/descending; default stays newest-first). **Sorting is server-side only** — a header click rewrites the `ordering` field of the query state and fires the request immediately (no client-side `.sort()`). The filter bar is **draft state**: an always-visible primary row (Name, Tags chip multi-select (any-of), Started date range, Upload state multi-select, Uploaded by) with right-aligned **Apply** / **Reset** / **Advanced Filters** toggle buttons, and a collapsible advanced panel (hidden by default) holding the Size (MB) and Priority range sliders (antd `Slider range`; Size track 0..1,000,000 MB = 1 TB per owner decision, right handle at the ceiling = no cap, i.e. `size_max` not sent; Priority 0..10, both ends = no bound). Applied filters, ordering and pagination are stored in the URL and shared with the Users grid (F-US-5). Filters reach the server only on **Apply** or **Enter in the Name field** (typing never fires a request; `keepPreviousData` prevents table flicker on refetch). **Reset** clears the applied filters, the drafts, the ordering, and closes the panel. All filters/sorting are query params of `GET /api/uploads/` (whitelisted, invalid values ignored like `state`); tag values are normalized (`split`→`trim`→drop-empty→`join`) in the API layer. Reading has no separate filter — its values are the states queued/reading/read_done already covered by the state filter. Owner request, 2026-11-14 (design approved); filter-bar UX + explicit Apply, 2026-11-15. |
 
@@ -82,10 +83,12 @@ The Uploader is a small part of a larger system whose other services are not bui
 | F-RD-1 | The reader asks `new_file` which file to read next. The uploader returns the `queued` file with the **highest priority**; equal priority → the upload that **started** earlier. The file becomes `reading`; the answer contains its MinIO location (bucket + object key + a presigned download URL). |
 | F-RD-2 | While a file is `reading`, `new_file` does **not** hand out another file: HTTP **409 `file_in_reading`** with that file's details. Nothing to read → HTTP 204. At most one file is `reading` (database constraint). |
 | F-RD-3 | The reader provides a **status API**. The uploader calls it with the **list of file IDs that are `reading` in PostgreSQL** as input (§4.2) every `READER_STATUS_POLL_INTERVAL_MINUTES` while a file is reading, **and** right away whenever the reader calls `new_file` while a file is reading. |
+| F-RD-9 | Scheduled polling measures the configured interval from the last status check (or reading start before the first check), including immediate checks from `new_file` and page refresh. The worker checks eligibility each `WORKER_TICK_SECONDS` tick; no calls occur without a reading file. Restart backend/worker after code or env edits. Startup logs show the loaded cadence and status logs distinguish scheduled versus `new_file` calls. |
 | F-RD-4 | The status output gives per file only `state` (`reading` or `done` — there is no failure state), **lines read** and **lines accepted** (no percentage). |
 | F-RD-5 | `done` → the file becomes `read_done` in PostgreSQL. The reader keeps reporting finished files as `done` for 30 days. |
 | F-RD-6 | A `reading` file **missing from a successful status response** leaves `reading` and goes back to the queue (`requeue_count + 1`). |
 | F-RD-7 | Status API unreachable, timing out or answering an error / invalid body → **nothing changes**; the problem is logged and shown as a warning. |
+| F-RD-10 | Opening or reloading Upload History triggers one authenticated POST to `/api/uploads/refresh-reader-status/`, checking a visible reading file immediately and then refreshing the table and summary. Regular users can refresh their own reading file; administrators can refresh any reading file. No Reader call when no visible file is reading. Existing scheduled polling and Reader error/requeue handling continue. Background table refetches, filters and sorting do not trigger this additional check. |
 | F-RD-8 | All uploader ↔ reader calls use one static key in header `X-API-Key` (`READER_API_KEY`), both directions. |
 
 ### 3.4 Elasticsearch page
@@ -278,6 +281,8 @@ reader                         uploader                              reader stat
 
 | D54 | Redesign the presentation using the supplied Downloads/index.html reference, keeping the current font and functionality. Implement through the shared React layout, Ant Design theme and responsive CSS. | owner request, 2026-11-21 |
 
+| D55 | Add an immediate status check on Upload History entry and browser reload, in addition to the existing worker/new_file checks. Preserve upload ownership permissions and refresh the displayed data after the check. | owner request, 2026-11-21 |
+
 ---
 
 ## 6. Architecture
@@ -348,6 +353,7 @@ Full, always up to date: Swagger `/api/docs/`. Errors are always `{"code", "deta
 | GET / PATCH / DELETE | `/api/auth/users/{id}/` | Superuser JWT | deletion preview / activate or deactivate / confirm and delete |
 | GET / POST | `/api/uploads/` | JWT | history (`?page&page_size&state&ordering&name&tags&user&size_min&size_max&priority_min&priority_max&started_after&started_before`, D46) / start (429, 507) |
 | GET / PATCH | `/api/uploads/{id}/` | JWT | details / edit (409 `not_editable`) |
+| POST | `/api/uploads/refresh-reader-status/` | JWT | Immediately refresh Reader progress for a visible reading file on page entry |
 | POST | `/api/uploads/{id}/parts/` · `progress/` · `resume/` · `complete/` | JWT | upload session |
 | GET | `/api/stats/` | JWT | summary cards |
 | GET / POST | `/api/offline-technology-properties/` | JWT | List and filter properties / create a pair |
@@ -381,6 +387,7 @@ image at build time (rebuild after changing).
 | 5 | User management (D50) | implemented on `codex/user-management`; approved for `develop` |
 | 6 | Offline technology property | implemented on `codex/offline-technology-property`; approved for `develop` |
 | 7 | Legacy console UI presentation (D54) | owner approved commit and merge into `develop` on 2026-11-21 |
+| 8 | Reader polling diagnostics, page-entry check and history Refresh button (D55) | owner approved commit and merge of `codex/reader-page-refresh` into `develop` on 2026-11-21 |
 
 ---
 
