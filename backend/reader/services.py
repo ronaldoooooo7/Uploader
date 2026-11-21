@@ -50,7 +50,7 @@ def apply_status(file_id, outcome, now):
             return "error"
 
         upload.reader_error = ""
-        status = outcome.get(upload.pk)
+        status = outcome.get(upload.object_key) or outcome.get(str(upload.pk))
         if status is None:  # FR15 / D24: the reader dropped the file -> back to the queue
             upload.state = UploadState.QUEUED
             upload.requeue_count += 1
@@ -78,7 +78,7 @@ def check_reading_file(now=None):
     if reading is None:
         return None
     try:
-        outcome = client.fetch_status([reading.pk])
+        outcome = client.fetch_status([reading.object_key])
     except ReaderStatusError as exc:
         outcome = exc
     return apply_status(reading.pk, outcome, now or timezone.now())

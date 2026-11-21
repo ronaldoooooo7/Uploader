@@ -25,10 +25,12 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
   then update `PROJECT.md`.
 - **Git (R9).** Use a separate branch per feature from `develop`. Merge into `develop` only
   with explicit owner approval. Never merge into `main`. Commit or push only with explicit authorization.
+- **PostgreSQL.** Use the installed native PostgreSQL on port 5432. Never install or start another PostgreSQL instance on this machine (owner, 2026-11-20).
 - **Local testing (R6–R8).** Databases and end-to-end tests may run locally. Monitor host RAM,
   keep resource use low, and check Windows/Ubuntu portability. Production targets Ubuntu 24.04.
 - **RTK (D49).** Use the global Codex integration. When the hook is unavailable, prefix supported
   commands with `rtk` (for example, `rtk git status`).
+- **Local startup.** Read the root `.env` consistently. Starting or restarting services must not rewrite env files or reset account passwords.
 - **Config (R13).** Every critical setting comes from the root `.env`. When you add a setting,
   add it to `.env.example` with a comment and a safe default. Never hardcode secrets. Never
   commit `.env`.

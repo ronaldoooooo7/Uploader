@@ -38,7 +38,7 @@ class StatusStub:
 
     def report(self, upload, state, lines_read=0, lines_accepted=0):
         self.files = [
-            {"file_id": str(upload.pk), "state": state, "lines_read": lines_read, "lines_accepted": lines_accepted}
+            {"file_id": upload.object_key, "state": state, "lines_read": lines_read, "lines_accepted": lines_accepted}
         ]
 
 
@@ -116,14 +116,14 @@ def test_highest_priority_first(reader, queued):
     queued(priority=3)
     top = queued(priority=10)
     queued(priority=7)
-    assert reader.post(URL).json()["file_id"] == str(top.pk)
+    assert reader.post(URL).json()["file_id"] == top.object_key
 
 
 def test_equal_priority_earliest_upload_start_first(reader, queued):
     """D29: the upload that STARTED first wins, even if it finished uploading later."""
     late_start = queued(priority=5, started_ago=timedelta(hours=1), uploaded_ago=timedelta(hours=1))
     early_start = queued(priority=5, started_ago=timedelta(days=2), uploaded_ago=timedelta(minutes=1))
-    assert reader.post(URL).json()["file_id"] == str(early_start.pk)
+    assert reader.post(URL).json()["file_id"] == early_start.object_key
     assert late_start.pk != early_start.pk
 
 
@@ -140,7 +140,7 @@ def test_handed_out_file_payload_and_state(reader, queued):
     resp = reader.post(URL)
     assert resp.status_code == 200
     body = resp.json()
-    assert body["file_id"] == str(upload.pk)
+    assert body["file_id"] == upload.object_key
     assert body["bucket"] == "test-bucket" and body["object_key"] == upload.object_key
     assert body["download_url"].startswith("http://minio.test/test-bucket/")
     assert body["download_url_expires_at"]
@@ -159,9 +159,9 @@ def test_second_call_while_reading_gives_409_and_updates_lines(reader, queued, s
     assert resp.status_code == 409
     body = resp.json()
     assert body["code"] == "file_in_reading"
-    assert body["file"]["file_id"] == str(first.pk) and body["file"]["download_url"]
+    assert body["file"]["file_id"] == first.object_key and body["file"]["download_url"]
     assert status.calls == 1  # D30: checked right away
-    assert status.asked == [[str(first.pk)]]  # the reader is told which file(s) we think it reads
+    assert status.asked == [[first.object_key]]  # the reader is told which file(s) we think it reads
     first = refresh(first)
     assert (first.state, first.lines_read, first.lines_accepted) == (UploadState.READING, 1200, 1100)
     assert first.reader_status_at
@@ -173,7 +173,7 @@ def test_finished_file_is_closed_and_the_next_one_returned(reader, queued, statu
     reader.post(URL)
     status.report(first, "done", 5000, 4900)
     resp = reader.post(URL)
-    assert resp.status_code == 200 and resp.json()["file_id"] == str(second.pk)
+    assert resp.status_code == 200 and resp.json()["file_id"] == second.object_key
     first = refresh(first)
     assert first.state == UploadState.READ_DONE and first.read_finished_at
     assert (first.lines_read, first.lines_accepted) == (5000, 4900)
@@ -195,7 +195,7 @@ def test_file_missing_from_status_is_requeued(reader, queued, status):
     reader.post(URL)
     status.files = []
     resp = reader.post(URL)
-    assert resp.status_code == 200 and resp.json()["file_id"] == str(only.pk)
+    assert resp.status_code == 200 and resp.json()["file_id"] == only.object_key
     only = refresh(only)
     assert only.state == UploadState.READING and only.requeue_count == 1
     assert only.lines_read is None and only.lines_accepted is None
@@ -206,7 +206,7 @@ def test_requeued_file_follows_queue_order(reader, queued, status):
     reader.post(URL)
     high = queued(priority=9)
     status.files = []  # reader dropped `low`
-    assert reader.post(URL).json()["file_id"] == str(high.pk)
+    assert reader.post(URL).json()["file_id"] == high.object_key
     assert refresh(low).state == UploadState.QUEUED
 
 
@@ -292,7 +292,7 @@ def test_database_allows_only_one_reading_file(queued):
         [],
         {"files": "x"},
         {"files": ["x"]},
-        {"files": [{"file_id": "nope", "state": "done", "lines_read": 1, "lines_accepted": 1}]},
+        {"files": [{"file_id": "", "state": "done", "lines_read": 1, "lines_accepted": 1}]},
         {"files": [{"file_id": "6f1c1a52-62b1-4d55-9d5c-6c2b0b4b7e11", "state": "failed", "lines_read": 1, "lines_accepted": 1}]},
         {"files": [{"file_id": "6f1c1a52-62b1-4d55-9d5c-6c2b0b4b7e11", "state": "done", "lines_read": -1, "lines_accepted": 1}]},
         {"files": [{"file_id": "6f1c1a52-62b1-4d55-9d5c-6c2b0b4b7e11", "state": "done", "lines_read": True, "lines_accepted": 1}]},

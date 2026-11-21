@@ -4,6 +4,37 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-20 — Reader integration and local runtime
+
+### Changed
+- Reader polling sends the exact object-key file IDs returned by `new_file` and accepts object-key status responses, with legacy UUID response compatibility. The configured native Reader endpoint and shared key are read from the root `.env`.
+- Migrated the preview database into installed native PostgreSQL 18 on port 5432, verified matching counts across all 14 tables, and stopped portable PostgreSQL. Project instructions require using the installed service.
+- Started visible CMD windows for the backend, worker, frontend and storage. Local launchers read root `.env` without rewriting it. The frontend runs on port 8081 because Reader uses 8080.
+- Resolved the login configuration mismatch by using root `.env` consistently and provisioning the missing configured admin with a temporary password and mandatory first-login password change.
+
+### Tests
+- All 42 Reader and API-schema tests passed. Reader reported sample5.txt done with 7 lines read and accepted; Uploader applied the result.
+- After subsequent owner env edits, restarts passed UI/API and storage health checks and confirmed the env checksum stayed unchanged.
+
+### Next
+- Owner confirmed the project works and approved committing and merging `codex/reader-status-connection` into `develop`.
+- Preview is available at http://127.0.0.1:8081/.
+
+---
+
+## 2026-11-18 — Local PostgreSQL port
+
+### Changed
+- Moved the native Windows preview PostgreSQL listener to `127.0.0.1:5432` and restarted Django and the worker with the new port. The preview database is `uploader_manual_review`.
+
+### Tests
+- Connected directly on port 5432, queried the offline technology catalog, and verified API health through the UI on port 8080.
+
+### Next
+- The Windows preview remains available for manual review.
+
+---
+
 ## 2026-11-17 — Phases 5–6 — User management, offline technology property, and local review
 
 ### Added / Changed / Fixed

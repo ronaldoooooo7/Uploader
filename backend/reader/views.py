@@ -13,7 +13,7 @@ from .errors import FileInReading
 class ReaderFileSerializer(serializers.Serializer):
     """Documentation of `services.file_payload` (agent_docs/PROJECT.md §4.1)."""
 
-    file_id = serializers.UUIDField()
+    file_id = serializers.CharField(help_text="Exact object key, also returned as object_key.")
     bucket = serializers.CharField()
     object_key = serializers.CharField()
     download_url = serializers.URLField(help_text="Presigned GET URL (valid up to 7 days).")
