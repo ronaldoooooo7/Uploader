@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/testing/test-utils";
+import { makeUpload as upload } from "@/testing/upload-fixture";
 import type { Upload } from "@/types/api";
 
 import { UploadsTable } from "./uploads-table";
@@ -18,40 +19,6 @@ vi.mock("@/lib/api-client", () => ({
 vi.mock("../utils/upload-runner", () => ({ resumeUpload: vi.fn() }));
 vi.mock("./upload-file-modal", () => ({ UploadFileModal: () => null }));
 vi.mock("./edit-upload-modal", () => ({ EditUploadModal: () => null }));
-
-function upload(overrides: Partial<Upload> = {}): Upload {
-  return {
-    id: `id-${Math.random().toString(36).slice(2, 8)}`,
-    display_name: "report.csv",
-    original_filename: "report.csv",
-    content_type: "text/csv",
-    size_bytes: 1024 * 1024,
-    tags: [],
-    priority: 5,
-    state: "read_done",
-    state_label: "Read",
-    uploaded_bytes: 1024 * 1024,
-    progress_percent: 100,
-    remaining_bytes: 0,
-    upload_speed_bps: null,
-    estimated_seconds_left: null,
-    part_size: 8 * 1024 * 1024,
-    total_parts: 1,
-    is_editable: false,
-    created_by: "alice",
-    created_at: "2026-11-01T10:00:00Z",
-    last_activity_at: "2026-11-01T10:00:00Z",
-    uploaded_at: "2026-11-01T10:00:00Z",
-    reading_started_at: null,
-    read_finished_at: null,
-    reader_status_at: null,
-    reader_error: "",
-    lines_read: null,
-    lines_accepted: null,
-    requeue_count: 0,
-    ...overrides,
-  };
-}
 
 function pageOf(results: Upload[], count = results.length) {
   return { data: { count, results, next: null, previous: null } };
@@ -91,6 +58,19 @@ it("refreshes Reader status then only the current history query without resettin
   expect(lastParams()).toEqual(initialParams);
   expect(onChanged).not.toHaveBeenCalled();
   await waitFor(() => expect(button).not.toHaveClass("ant-btn-loading"));
+});
+
+it("reloads stored history after a failed Reader refresh and shows the reason", async () => {
+  const get = apiGet.mockReset().mockResolvedValue(pageOf([upload()]));
+  apiPost.mockReset().mockRejectedValue(new Error("Reader unavailable"));
+  const changed = vi.fn();
+  renderWithProviders(<UploadsTable onChanged={changed} />, { route: "/?page=2&ordering=-size" });
+  await screen.findByText("report.csv");
+  fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+  expect(await screen.findByText("Reader unavailable")).toBeInTheDocument();
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  expect(get.mock.calls[1]).toEqual(get.mock.calls[0]);
+  expect(changed).not.toHaveBeenCalled();
 });
 
 /** Every sortable column header title. "Upload" uses a lookahead: /^Upload/ would also match
@@ -284,7 +264,12 @@ describe("UploadsTable filters (draft + explicit Apply)", () => {
     expect(lastParams().size_max).toBeUndefined();
   });
 
-  it("sends each filter kind with the right param name (after Apply)", async () => {
+  it("sends each filter kind with the right param name (after Apply)", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 15, 12));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const user = userEvent.setup();
     renderWithProviders(<UploadsTable />);
     await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1));

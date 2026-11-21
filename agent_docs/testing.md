@@ -23,8 +23,47 @@ values (e.g. the test container's `UPLOAD_PART_SIZE_MB=5`) cannot change their r
 run 1: never let a unit test depend on `.env` / container settings.
 
 `tests/mock_reader.py` stands in for the reader's status API (contract: `PROJECT.md` §4.2; it records the request body as `last_body`):
-`GET /status` answers as configured; `POST /_control` sets `files`, `status_code`, `raw`, `delay`
+`POST /status` accepts the list of object keys and answers as configured; `POST /_control` sets `files`, `status_code`, `raw`, `delay`
 (or `reset`); `GET /_control` shows the config plus `calls` and `last_api_key`.
+
+## Coverage audit, 2026-11-21
+
+The baseline on `develop` had 213 passing backend unit/database tests and 67 frontend tests. The expanded suites have 264 and 89 respectively. Two additional real-service integration cases exercise account deletion with actual multipart data and CSV import followed by CRUD over HTTP.
+
+| Area | Baseline and gap | Additional verification |
+|------|------------------|-------------------------|
+| Accounts and session handling | JWT lifecycle and lockout already had API coverage. Django admin sessions and the routed forms had little direct coverage. | Shared admin/API lockout, reactivation with a stale admin session, failed password changes, self-removal protection, directory filtering, simultaneous token renewal, forced change and logout, profile email recovery, and returning to a filtered page after login. |
+| Admin UI | The removal preview and confirmation race were covered on the server. | Provisioning and closing temporary credentials, reactivation, both removal actions after a conflict, and a failed preview followed by a successful retry. |
+| Uploads and storage | Part planning, parallel slot limits, resumability, and the engine had tests. The SDK adapter and its connection to browser job state had gaps. | Paginated SDK listings, absent versus inaccessible objects, retry after completion failure, truncated objects, presigned hosts, resume with stored parts, browser leave warnings, metadata edit recovery, and real deletion with completed bytes preserved. |
+| Reader and dashboard | Scheduling, queue transitions and page entry already had tests. Some older live tests still used a UUID where the Reader expects an object key. | Corrected the live contract assertions, checked status refresh over HTTP, discarded a late result for a completed file, verified ownership of cached dashboard data and table recovery after a failed refresh. |
+| Offline technology | CRUD, normalization and import counts were tested mainly at the API. | Data migration from the original schema, competing imports on two database connections, validation across batch boundaries, and UI create, edit, delete, typeahead, filtering, sorting, CSV limits and import statistics. |
+| Elasticsearch, startup and shared UI | The connector had HTTP stub and live-version tests. Operational commands and app routing had sparse coverage. | Result-window capping, index errors before bulk loading, configuration parsing, health and readiness failures, bucket bootstrap, worker job isolation, diagnostic output, deep links, menu navigation and component error recovery. |
+
+### Measurements and reproduction
+
+| Executable coverage | Baseline | Expanded |
+|---------------------|---------:|---------:|
+| Backend statements | 87.93% | 96.21% |
+| Backend branches | 79.06% | 91.87% |
+| Frontend lines | 50.00% | 91.18% |
+| Frontend branches | 51.57% | 83.63% |
+
+Backend measurements use the seven Django packages below, including migrations. Frontend measurements include all application TypeScript and TSX, omitting test files, test helpers and type declarations. Live-service runs are reported separately so the coverage comparison uses the same suites and source sets.
+
+With the project test dependencies installed, run from `backend/` against the configured PostgreSQL instance:
+
+```shell
+python -m coverage run --branch --source=accounts,config,core,elastic,offline_technology,reader,uploads -m pytest -q tests/unit
+python -m coverage report -m
+```
+
+From `frontend/`, run `npm run test:coverage` for a single-worker run and a per-file report at `test_results/frontend/coverage/coverage-summary.json`. TypeScript, ESLint and Prettier also passed. Browser job tests simulate byte transfer at the HTTP boundary. Real-service tests use presigned HTTP PUTs and verify the stored bytes separately.
+
+### Integration results and remaining gaps
+
+The initial Windows run used the installed PostgreSQL on port 5432, a disposable database and bucket, a loopback Django WSGI server, and the project's mock Reader. It found a stale multipart expiry of 24 hours. After applying the configured 8,760 hours to the local object store, **all 24 runnable integration checks passed**. Twelve skipped cases require real Elasticsearch 8/9 and three require nginx. The Docker Compose suite below remains the Ubuntu verification path for those checks.
+
+The initial Chrome smoke test found that the login page lost the password-change confirmation during logout. Regression tests now check the visible message after both forced and voluntary changes, including a rejected change followed by a successful retry. Chrome against the rebuilt preview and an isolated Django/PostgreSQL account verified both HTTP 204 responses, the notice on the login page, and removal of access and refresh tokens. Remaining gaps include deployment-specific failures and browser-specific transfer behavior. Large file and time boundaries use small fixtures and simulated sizes or clocks.
 
 ## Windows unit tests (historical portable PostgreSQL setup)
 

@@ -1,3 +1,4 @@
 # Test-only dependencies (installed in the test image and the local venv).
 pytest==9.2.0
 pytest-django==4.14.0
+coverage==7.17.4

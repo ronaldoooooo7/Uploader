@@ -39,9 +39,14 @@ def reader():
 def uploaded(auth_api, real_storage):
     """A really uploaded file (queued) in MinIO."""
     upload = start(auth_api, priority=6).json()["upload"]
-    upload_parts(auth_api, upload["id"], [1, 2, 3])
-    assert auth_api.post(f"/api/uploads/{upload['id']}/complete/", format="json").status_code == 200
-    return upload
+    row = UploadedFile.objects.get(pk=upload["id"])
+    try:
+        upload_parts(auth_api, upload["id"], [1, 2, 3])
+        assert auth_api.post(f"/api/uploads/{upload['id']}/complete/", format="json").status_code == 200
+        yield upload
+    finally:
+        real_storage.abort_multipart(row.object_key, row.s3_upload_id)
+        real_storage.client.remove_object(real_storage.bucket, row.object_key)
 
 
 def report(file_id, state, lines_read=0, lines_accepted=0):
@@ -52,7 +57,7 @@ def test_download_url_given_to_the_reader_works(reader, uploaded):
     resp = reader.post("/api/reader/new_file/")
     assert resp.status_code == 200, resp.json()
     body = resp.json()
-    assert body["file_id"] == uploaded["id"]
+    assert body["file_id"] == uploaded["object_key"]
     download = urllib3.request("GET", body["download_url"], retries=False)
     assert download.status == 200
     assert len(download.data) == SIZE and sha256(download.data) == sha256(CONTENT)
@@ -67,7 +72,7 @@ def test_reader_cycle_with_status_api(reader, uploaded):
     state = control()
     assert state["calls"] == 1 and state["last_api_key"] == settings.READER["API_KEY"]
     assert state["last_body"] == {"file_ids": [file_id]}
-    row = UploadedFile.objects.get(pk=file_id)
+    row = UploadedFile.objects.get(pk=uploaded["id"])
     assert (row.lines_read, row.lines_accepted) == (1000, 990)
 
     report(file_id, "done", 2000, 1980)
@@ -81,14 +86,14 @@ def test_file_dropped_by_the_reader_is_requeued(reader, uploaded):
     control(files=[])
     again = reader.post("/api/reader/new_file/")
     assert again.status_code == 200 and again.json()["file_id"] == file_id
-    assert UploadedFile.objects.get(pk=file_id).requeue_count == 1
+    assert UploadedFile.objects.get(pk=uploaded["id"]).requeue_count == 1
 
 
 def test_status_api_error_keeps_the_file_reading(reader, uploaded):
     file_id = reader.post("/api/reader/new_file/").json()["file_id"]
     control(status_code=503)
     assert reader.post("/api/reader/new_file/").status_code == 409
-    row = UploadedFile.objects.get(pk=file_id)
+    row = UploadedFile.objects.get(pk=uploaded["id"])
     assert row.state == UploadState.READING and "HTTP 503" in row.reader_error
 
 
@@ -97,4 +102,4 @@ def test_slow_status_api_times_out(reader, uploaded, settings):
     file_id = reader.post("/api/reader/new_file/").json()["file_id"]
     control(delay=3)
     assert reader.post("/api/reader/new_file/").status_code == 409
-    assert "unreachable" in UploadedFile.objects.get(pk=file_id).reader_error
+    assert "unreachable" in UploadedFile.objects.get(pk=uploaded["id"]).reader_error

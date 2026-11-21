@@ -4,6 +4,44 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-21 — Phase 9 — Local storage expiry and password-change confirmation
+
+### Fixed
+
+- Applied the configured 8,760-hour multipart expiry to the running native object store. The admin API acknowledged the live update. The local storage launcher now passes the configured value on subsequent starts. The root `.env` checksum stayed the same.
+- Fixed competing redirects after password changes. The password route now takes the user to login with the success notice when it clears the session. Both forced changes and changes from Profile use this path.
+
+### Tests
+
+- Reproduced the missing notice in both routed form tests before the fix. All 90 frontend tests, TypeScript, ESLint, Prettier and the production build passed afterward.
+- Chrome verified both flows against the rebuilt preview and an isolated Django/PostgreSQL account. Both changes returned HTTP 204, displayed the confirmation on login, and cleared both tokens.
+- All 18 account and worker tests and all 24 locally runnable integration checks passed, including the previously failing multipart expiry check. Fifteen deployment checks require real Elasticsearch or nginx.
+
+### Next
+
+- Owner approved the commit and merge into `develop` on 2026-11-21. The remaining 15 nginx and Elasticsearch deployment checks run on the Ubuntu Compose host.
+
+## 2026-11-21 — Phase 9 — Application-wide test coverage
+
+### Added and changed
+
+- Added 51 backend unit/database cases, two backend real-service integration cases, and 22 frontend cases. Corrected older Reader integration tests to distinguish object keys from database UUIDs and made the grid date-picker test independent of the current month.
+- Added repeatable coverage measurements with coverage.py and Vitest V8. The per-feature audit and reproduction commands are in `testing.md`.
+
+### Decisions
+
+- D56 records the owner's request for comprehensive unit and integration testing. Changes are on `codex/comprehensive-test-coverage`.
+
+### Tests
+
+- Native PostgreSQL and local HTTP stubs: 264 backend unit/database tests passed. Statement coverage increased from 87.93% to 96.21% and branch coverage from 79.06% to 91.87%.
+- Frontend: 89 tests passed. Line coverage increased from 50.00% to 91.18% and branch coverage from 51.57% to 83.63%. TypeScript, ESLint and Prettier passed.
+- Real-service integration: 23 passed, one failed, 15 skipped. The local storage server reports a 24-hour stale multipart expiry against the project's 8,760-hour expectation. Real Elasticsearch versions and nginx require the separate deployment suite. A Chrome fixture verified forced logout and redirect after password change and reproduced the missing success notice.
+
+### Next
+
+- Review the local storage expiry mismatch and password-change notice. Run the nginx and real Elasticsearch checks on the Ubuntu Compose host. Await owner approval for commit and merge.
+
 ## 2026-11-21 — Refresh Reader status on Upload History entry
 
 ### Changed

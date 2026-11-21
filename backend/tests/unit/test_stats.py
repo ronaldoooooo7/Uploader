@@ -70,6 +70,18 @@ def test_storage_down_only_empties_the_storage_card(auth_api, storage, user):
     assert body["stored"]["files"] == 1
 
 
+def test_shared_capacity_cache_keeps_reader_identity_and_counts_scoped(auth_api, admin_api, user, other_user, settings):
+    settings.STATS_STORAGE_CACHE_SECONDS = 60
+    make(other_user, UploadState.READING, 500, lines=(70, 50), name="private")
+    make(user, UploadState.READ_DONE, 100, lines=(12, 9), name="own")
+    global_stats = admin_api.get(URL).json()
+    own = auth_api.get(URL).json()
+    assert own["storage"] == global_stats["storage"]
+    assert global_stats["reading"]["current"]["display_name"] == "private"
+    assert own["reading"] == {"lines_read": 12, "lines_accepted": 9, "current": None}
+    assert own["stored"] == {"files": 1, "bytes": 100}
+
+
 def test_capacity_is_cached(auth_api, storage, settings):
     settings.STATS_STORAGE_CACHE_SECONDS = 30
     storage.capacity_value = Capacity(total_bytes=100, free_bytes=25)

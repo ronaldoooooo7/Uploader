@@ -137,6 +137,14 @@ configuration and does not rewrite env files or reset account passwords.
 changes are stored as hashes in PostgreSQL. The configured `admin` account was
 created with a temporary password and requires changing it at first login.
 
+## Local multipart expiry (2026-11-21)
+
+The native object store uses the same multipart expiry as the Compose deployment. The local
+`.local/manual-review/run-service.py` storage launcher maps `MINIO_STALE_UPLOADS_EXPIRY`
+from the root configuration to the server's `MINIO_API_STALE_UPLOADS_EXPIRY` environment
+variable. The server's persisted `api stale_uploads_expiry` was also set to `8760h`.
+The MinIO admin API confirmed live application of that setting, so existing uploads could continue.
+
 ## Reader polling diagnostics (2026-11-21)
 
 Root `.env` currently sets a 5-minute Reader status interval and 60-second worker tick.
