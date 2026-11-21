@@ -113,6 +113,30 @@ def test_part_urls_on_finished_upload(auth_api, upload):
     assert resp.json()["code"] == "upload_not_active"
 
 
+@pytest.mark.parametrize("failure", ["list_parts", "complete_multipart"])
+def test_temporary_completion_failure_preserves_parts_and_allows_retry(auth_api, upload, storage, failure):
+    storage.put_all_parts(upload)
+    storage.fail.add(failure)
+    response = auth_api.post(url(upload, "complete"))
+    assert response.status_code == 503 and response.data["code"] == "storage_unavailable"
+    upload.refresh_from_db()
+    assert upload.state == UploadState.UPLOADING and upload.uploaded_at is None
+    storage.fail.clear()
+    assert len(storage.list_parts(upload.object_key, upload.s3_upload_id)) == upload.total_parts
+    assert auth_api.post(url(upload, "complete")).data["upload"]["state"] == "queued"
+
+
+@pytest.mark.parametrize("stored_size", [None, SIZE - 1])
+def test_missing_multipart_cannot_queue_a_missing_or_truncated_object(auth_api, upload, storage, stored_size):
+    del storage.uploads[upload.s3_upload_id]
+    if stored_size is not None:
+        storage.objects[upload.object_key] = stored_size
+    response = auth_api.post(url(upload, "complete"))
+    assert response.status_code == 409 and response.data["code"] == "parts_missing"
+    upload.refresh_from_db()
+    assert upload.state == UploadState.UPLOADING and upload.uploaded_at is None
+
+
 # ------------------------------------------------------------------- progress
 def test_progress_updates_bytes_speed_and_eta(auth_api, upload):
     resp = auth_api.post(url(upload, "progress"), {"uploaded_bytes": 0}, format="json")

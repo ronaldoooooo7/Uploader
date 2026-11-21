@@ -1,6 +1,9 @@
+from unittest.mock import patch
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
+from django.db import DatabaseError
 
 from config.env import find_placeholders
 
@@ -69,6 +72,13 @@ def test_ensure_admin_needs_password(settings):
     settings.ADMIN_PASSWORD = ""
     with pytest.raises(CommandError):
         call_command("ensure_admin")
+
+
+def test_health_reports_an_outage_without_leaking_database_details(api):
+    with patch("core.views.connection.ensure_connection", side_effect=DatabaseError("internal connection detail")):
+        response = api.get("/api/health/")
+    assert response.status_code == 503
+    assert response.json() == {"status": "error", "database": "unavailable"}
 
 
 def test_health_is_public(api):

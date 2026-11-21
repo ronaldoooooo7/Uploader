@@ -228,3 +228,18 @@ def test_load_sample_needs_an_index(settings):
     settings.ELASTIC = {**settings.ELASTIC, "INDEX": ""}
     with pytest.raises(CommandError, match="ELASTIC_INDEX"):
         call_command("elastic_load_sample")
+
+
+def test_exact_total_above_result_window_is_capped(auth_api, es):
+    es.respond(200, {"hits": {"total": {"value": 11000, "relation": "eq"}, "hits": []}})
+    response = auth_api.get(URL)
+    assert response.status_code == 200
+    assert response.data["count"] == 10000 and response.data["count_is_lower_bound"]
+
+
+@pytest.mark.parametrize("recreate,method", [(True, "DELETE"), (False, "PUT")])
+def test_sample_loader_stops_before_bulk_on_index_error(es, recreate, method):
+    es.respond(403, {"error": {"type": "permission_denied"}})
+    with pytest.raises(CommandError, match="403"):
+        call_command("elastic_load_sample", recreate=recreate)
+    assert [r.method for r in es.requests] == [method]

@@ -4,6 +4,7 @@ ensure_admin + ensure_bucket), the way the UI will use it."""
 import json
 import os
 import re
+from uuid import uuid4
 
 import pytest
 import urllib3
@@ -91,6 +92,36 @@ def test_upload_through_the_running_stack(http, token):
     assert status == 200 and any(r["id"] == upload["id"] for r in history["results"])
 
 
+def test_catalog_csv_and_crud_share_normalization_over_http(http, token):
+    endpoint = "/api/offline-technology-properties/"
+    prefix = "/fixture-" + uuid4().hex
+    pattern = prefix + "/health"
+    technology = "ExampleService"
+    status, saved = call(http, "POST", endpoint, token, {"pattern": pattern.upper(), "technology": technology})
+    assert status == 201 and saved["pattern"] == pattern
+    target = endpoint + str(saved["id"]) + "/"
+    try:
+        content = f"pattern,technology\r\n{pattern},{technology}\r\n{prefix}/NEW,Other\r\n{prefix}/new,other\r\n"
+        imported = http.request("POST", BASE + endpoint + "import/",
+                                headers={"Authorization": f"Bearer {token}"},
+                                fields={"file": ("sample.csv", content.encode(), "text/csv")})
+        assert imported.status == 200
+        assert json.loads(imported.data) == {"total": 3, "inserted": 1, "duplicates": 2}
+        status, page = call(http, "GET", f"{endpoint}?pattern={prefix.upper()}&ordering=technology", token)
+        assert status == 200 and page["count"] == 2
+        assert [row["technology"] for row in page["results"]] == ["exampleservice", "other"]
+        status, changed = call(http, "PATCH", target, token, {"technology": " Revised "})
+        assert status == 200 and changed["technology"] == "revised"
+        assert call(http, "DELETE", target, token)[0] == 204
+        assert call(http, "GET", target, token)[0] == 404
+    finally:
+        status, page = call(http, "GET", f"{endpoint}?pattern={prefix}", token)
+        assert status == 200
+        for row in page["results"]:
+            assert row["pattern"].startswith(prefix + "/")
+            assert call(http, "DELETE", endpoint + str(row["id"]) + "/", token)[0] == 204
+
+
 def test_stats_and_elastic_page_through_the_running_stack(http, token):
     status, stats = call(http, "GET", "/api/stats/", token)
     assert status == 200, stats
@@ -106,7 +137,7 @@ FRONT = os.environ.get("E2E_FRONTEND_URL", "").rstrip("/")
 
 @pytest.mark.skipif(not FRONT, reason="E2E_FRONTEND_URL is not set")
 def test_ui_is_served_by_nginx(http):
-    for path in ("/", "/elastic", "/login", "/users", "/change-password"):  # SPA routes all return the app
+    for path in ("/", "/elastic", "/login", "/users", "/profile", "/change-password", "/offline-technology-property"):
         response = http.request("GET", FRONT + path)
         assert response.status == 200
         page = response.data.decode()
@@ -174,11 +205,13 @@ def test_reader_flow_through_the_running_stack(http, token):
         seen.append(body["file_id"])
         # while it is "reading", a new request must be refused
         _mock_reader(files=[*done, {"file_id": body["file_id"], "state": "reading", "lines_read": 1, "lines_accepted": 1}])
+        status, refreshed = call(http, "POST", "/api/uploads/refresh-reader-status/", token)
+        assert (status, refreshed) == (200, {"result": "reading"})
         busy_status, busy = call(http, "POST", "/api/reader/new_file/", api_key=key)
         assert busy_status == 409 and busy["code"] == "file_in_reading" and busy["file"]["file_id"] == body["file_id"]
         done.append({"file_id": body["file_id"], "state": "done", "lines_read": 7, "lines_accepted": 6})
         _mock_reader(files=done)  # the reader keeps finished files in its output (D24)
-    assert ours in seen
+    assert started["upload"]["object_key"] in seen
 
     status, detail = call(http, "GET", f"/api/uploads/{ours}/", token)
     assert status == 200

@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as datetime_timezone
 from uuid import uuid4
 
 import pytest
@@ -166,3 +166,41 @@ def test_idle_and_paused_accounts_need_no_upload_confirmation(admin_api, user, o
     assert admin_api.get(paused_url).data["active_uploads"] == 0
     assert admin_api.patch(paused_url, {"is_active": False}, format="json").status_code == 200
     assert UploadedFile.objects.get(pk=upload["id"]).state == UploadState.EXPIRED
+
+
+@pytest.mark.parametrize("action", ["delete", "deactivate"])
+def test_admin_cannot_remove_self_even_with_confirmation(admin_api, admin_user, action):
+    url = f"{USERS}{admin_user.pk}/?confirm_active_uploads=true"
+    result = admin_api.delete(url) if action == "delete" else admin_api.patch(url, {"is_active": False}, format="json")
+    assert result.status_code == 403
+    assert admin_api.get(USERS).status_code == 200
+    admin_user.refresh_from_db()
+    assert admin_user.is_active
+
+
+@pytest.mark.parametrize("current, new, field", [
+    ("incorrect", "Another-password-829", "current_password"),
+    ("pw-alice-123", "pw-alice-123", "password"),
+    ("pw-alice-123", "123", "password"),
+])
+def test_invalid_password_change_preserves_session_and_credentials(auth_api, user, current, new, field):
+    result = auth_api.post("/api/auth/password/", {"current_password": current, "password": new}, format="json")
+    assert result.status_code == 400
+    assert field in result.data["errors"]
+    assert auth_api.get("/api/auth/me/").status_code == 200
+    user.refresh_from_db()
+    assert user.check_password("pw-alice-123")
+
+
+def test_directory_filters_inclusive_dates_and_status_before_pagination(admin_api, admin_user, user, other_user):
+    for account, day, active in [(admin_user, 9, True), (user, 10, False), (other_user, 11, True)]:
+        account.date_joined = datetime(2025, 6, day, 12, tzinfo=datetime_timezone.utc)
+        account.is_active = active
+        account.save()
+    params = {"started_after": "2025-06-10", "started_before": "2025-06-11", "ordering": "-name", "page_size": 1}
+    page = admin_api.get(USERS, params)
+    assert page.data["count"] == 2
+    assert page.data["results"][0]["username"] == other_user.username
+    page = admin_api.get(USERS, {**params, "name": "LI", "state": "inactive"})
+    assert [row["username"] for row in page.data["results"]] == [user.username]
+    assert admin_api.get(USERS, {**params, "name": "LI", "state": "active"}).data["count"] == 0

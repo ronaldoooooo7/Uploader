@@ -386,6 +386,18 @@ def test_database_allows_only_one_reading_file(queued):
         UploadedFile.objects.filter(pk=second.pk).update(state=UploadState.READING)
 
 
+def test_late_reader_response_cannot_reopen_a_finished_file(queued, status, reader):
+    finished = queued(priority=10)
+    following = queued()
+    assert reader.post(URL).data["file_id"] == finished.object_key
+    status.report(finished, "done", 90, 75)
+    assert reader.post(URL).data["file_id"] == following.object_key
+    assert services.apply_status(finished.pk, {}, timezone.now()) is None
+    finished.refresh_from_db()
+    assert (finished.state, finished.lines_read, finished.requeue_count) == (UploadState.READ_DONE, 90, 0)
+    assert refresh(following).state == UploadState.READING
+
+
 # ----------------------------------------------------------- status parsing
 @pytest.mark.parametrize(
     "payload",

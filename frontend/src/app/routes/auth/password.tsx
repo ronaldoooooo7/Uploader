@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { Alert, Button, Card, Flex, Form, Input, Typography } from "antd";
-import { useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { Navigate, useNavigate } from "react-router-dom";
 
 import { paths } from "@/config/paths";
 import { api } from "@/lib/api-client";
@@ -8,7 +9,7 @@ import { describeError } from "@/lib/api-error";
 import { useLogout, useUser } from "@/lib/auth";
 import { ProtectedRoute } from "@/lib/protected-route";
 
-function PasswordForm() {
+function PasswordForm({ onChanged }: { onChanged: () => void }) {
   const user = useUser();
   const logout = useLogout();
   const navigate = useNavigate();
@@ -19,10 +20,7 @@ function PasswordForm() {
         password: values.password,
       });
     },
-    onSuccess: () => {
-      logout();
-      navigate(paths.auth.login.getHref(), { replace: true, state: { passwordChanged: true } });
-    },
+    onSuccess: onChanged,
   });
 
   return (
@@ -63,10 +61,8 @@ function PasswordForm() {
             <Button
               type="link"
               onClick={() => {
-                if (user.data?.force_password_change) {
-                  logout();
-                  navigate(paths.auth.login.path, { replace: true });
-                } else navigate(paths.app.profile.path);
+                if (user.data?.force_password_change) logout();
+                else navigate(paths.app.profile.path);
               }}
             >
               {user.data?.force_password_change ? "Log out" : "Cancel"}
@@ -79,9 +75,19 @@ function PasswordForm() {
 }
 
 export function PasswordRoute() {
+  const [changed, setChanged] = useState(false);
+  const logout = useLogout();
+  if (changed) {
+    return <Navigate to={paths.auth.login.path} replace state={{ passwordChanged: true }} />;
+  }
   return (
     <ProtectedRoute>
-      <PasswordForm />
+      <PasswordForm
+        onChanged={() => {
+          setChanged(true);
+          logout();
+        }}
+      />
     </ProtectedRoute>
   );
 }

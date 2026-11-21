@@ -282,6 +282,8 @@ reader                         uploader                              reader stat
 | D54 | Redesign the presentation using the supplied Downloads/index.html reference, keeping the current font and functionality. Implement through the shared React layout, Ant Design theme and responsive CSS. | owner request, 2026-11-21 |
 
 | D55 | Add an immediate status check on Upload History entry and browser reload, in addition to the existing worker/new_file checks. Preserve upload ownership permissions and refresh the displayed data after the check. | owner request, 2026-11-21 |
+| D56 | Audit application-wide backend and frontend test coverage and add unit and integration regressions for unverified workflows, edge cases, and error recovery. Measure the suites against the same source sets before and after the expansion. | owner request, 2026-11-21 |
+| D57 | Apply the configured stale multipart expiry to the local object store. After a successful first-login or profile password change, clear the session and show “Password updated. Sign in again.” on the login page. | owner follow-up, 2026-11-21 |
 
 ---
 
@@ -388,6 +390,7 @@ image at build time (rebuild after changing).
 | 6 | Offline technology property | implemented on `codex/offline-technology-property`; approved for `develop` |
 | 7 | Legacy console UI presentation (D54) | owner approved commit and merge into `develop` on 2026-11-21 |
 | 8 | Reader polling diagnostics, page-entry check and history Refresh button (D55) | owner approved commit and merge of `codex/reader-page-refresh` into `develop` on 2026-11-21 |
+| 9 | Test coverage expansion and audit fixes (D56, D57) | owner approved commit and merge of `codex/comprehensive-test-coverage` into `develop` on 2026-11-21 |
 
 ---
 

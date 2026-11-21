@@ -99,3 +99,24 @@ def test_full_case_folding_matches_manual_and_search(auth_api):
     assert response.data["pattern"] == "/strasse"
     assert auth_api.post(URL, {"pattern": "/STRASSE", "technology": "STRASSE"}, format="json").status_code == 409
     assert auth_api.get(URL, {"pattern": "STRAẞE", "technology": "STRASSE"}).data["results"] == [response.data]
+
+
+@pytest.mark.parametrize("bad_row", [
+    b'/bad,"unterminated', b"/bad,  ", b"," + b"x" * 129, b"/" + b"p" * 512 + b",tech",
+])
+def test_csv_invalid_rows_rollback_and_preserve_existing_values(auth_api, bad_row, monkeypatch):
+    monkeypatch.setattr("offline_technology.csv_import.BATCH_SIZE", 1)
+    saved = TechnologyProperty.objects.create(pattern="/existing", technology="system")
+    response = upload_csv(auth_api, b"/new,tech\n" + bad_row)
+    assert response.status_code == 400
+    assert response.data["code"] == "validation_error"
+    assert list(TechnologyProperty.objects.values_list("id", flat=True)) == [saved.pk]
+
+
+def test_cross_batch_duplicate_counts_and_header_only_file(auth_api, monkeypatch):
+    monkeypatch.setattr("offline_technology.csv_import.BATCH_SIZE", 2)
+    header = b"\n Pattern , TECHNOLOGY \r\n"
+    assert upload_csv(auth_api, header).data == {"total": 0, "inserted": 0, "duplicates": 0}
+    content = header + b"/one,A\n/two,B\n\n/ONE,a\r\n/three,C\n"
+    assert upload_csv(auth_api, content).data == {"total": 4, "inserted": 3, "duplicates": 1}
+    assert upload_csv(auth_api, content).data == {"total": 4, "inserted": 0, "duplicates": 4}

@@ -36,5 +36,12 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup-tests.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
     css: false,
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/testing/**", "src/types/**", "src/**/*.test.*"],
+      reporter: ["text", "json-summary"],
+      reportsDirectory: "../test_results/frontend/coverage",
+    },
   },
 });

@@ -77,6 +77,21 @@ describe("api client", () => {
     stop();
   });
 
+  it("shares one token renewal between simultaneous unauthorized requests", async () => {
+    authTokens.set("old", "refresh");
+    const { client, calls } = clientWith((config) => {
+      if (config.url === "/auth/token/refresh/") return { status: 200, data: { access: "new" } };
+      return config.headers.get("Authorization") === "Bearer new" ? { status: 200 } : { status: 401 };
+    });
+    await Promise.all([client.get("/uploads/"), client.get("/stats/")]);
+    expect(calls.filter(({ url }) => url === "/auth/token/refresh/")).toHaveLength(1);
+    for (const url of ["/uploads/", "/stats/"]) {
+      expect(
+        calls.filter((call) => call.url === url).map((call) => call.headers.get("Authorization")),
+      ).toEqual(["Bearer old", "Bearer new"]);
+    }
+  });
+
   it("turns backend errors into ApiError with the stable code", async () => {
     const { client } = clientWith(() => ({
       status: 429,
