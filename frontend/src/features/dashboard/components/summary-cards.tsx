@@ -1,5 +1,5 @@
 import { WarningOutlined } from "@ant-design/icons";
-import { Card, Col, Progress, Row, Statistic, Tooltip, Typography } from "antd";
+import { Card, Progress, Statistic, Tooltip, Typography } from "antd";
 import type { ReactNode } from "react";
 
 import type { Stats } from "@/types/api";
@@ -9,8 +9,9 @@ import { useStats } from "../api/get-stats";
 
 function SummaryCard({ title, loading, children }: { title: string; loading: boolean; children: ReactNode }) {
   return (
-    <Col xs={24} sm={12} xl={4}>
+    <div className="summary-item">
       <Card
+        className="summary-card"
         loading={loading}
         size="small"
         title={title}
@@ -19,7 +20,7 @@ function SummaryCard({ title, loading, children }: { title: string; loading: boo
       >
         {children}
       </Card>
-    </Col>
+    </div>
   );
 }
 
@@ -33,7 +34,7 @@ export function SummaryCardsView({ stats, loading }: { stats: Stats | null; load
   const storage = stats?.storage;
   const current = stats?.reading.current;
   return (
-    <Row gutter={[16, 16]} style={{ marginBottom: 16 }} role="region" aria-label="Summary">
+    <div className="summary-grid" role="region" aria-label="Summary">
       <SummaryCard title="Stored" loading={loading}>
         <Statistic value={formatBytes(stats?.stored.bytes ?? 0)} />
         <Typography.Text type="secondary">{formatNumber(stats?.stored.files)} files</Typography.Text>
@@ -91,6 +92,6 @@ export function SummaryCardsView({ stats, loading }: { stats: Stats | null; load
           {formatNumber(stats?.reading.lines_accepted)} accepted
         </Typography.Text>
       </SummaryCard>
-    </Row>
+    </div>
   );
 }

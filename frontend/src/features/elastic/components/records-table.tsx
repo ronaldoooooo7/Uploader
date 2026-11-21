@@ -57,6 +57,7 @@ export function RecordsTable() {
       <Table<Row>
         rowKey={(_, index) => `${page}-${index}`}
         size="middle"
+        scroll={{ x: "max-content" }}
         loading={records.isFetching}
         columns={columns}
         dataSource={data?.results ?? []}

@@ -26,7 +26,7 @@ function PasswordForm() {
   });
 
   return (
-    <Flex justify="center" align="center" style={{ minHeight: "100vh" }}>
+    <Flex justify="center" align="center" className="auth-page">
       <main>
         <Card style={{ width: "min(420px, 95vw)" }}>
           <Typography.Title level={3}>Change password</Typography.Title>

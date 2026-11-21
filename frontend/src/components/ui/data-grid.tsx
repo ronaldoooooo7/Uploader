@@ -8,6 +8,16 @@ import { DEFAULT_GRID_ORDERING, type GridFilters, type useGridQuery } from "@/li
 
 const DAY = "YYYY-MM-DD";
 
+/** Persistent visual label; each control retains its own accessible name. */
+export function GridFilterField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid-filter-field">
+      <span className="grid-filter-label">{label}</span>
+      {children}
+    </div>
+  );
+}
+
 export function GridFilterBar<State extends string>({
   draft,
   onChange,
@@ -32,45 +42,51 @@ export function GridFilterBar<State extends string>({
   actions?: ReactNode;
 }) {
   return (
-    <Flex wrap="wrap" gap={8} align="center">
-      <Input
-        allowClear
-        prefix={<SearchOutlined />}
-        placeholder="Name"
-        aria-label="Filter by name"
-        style={{ width: 200 }}
-        value={draft.name}
-        onChange={(event) => onChange({ name: event.target.value })}
-        onPressEnter={onApply}
-      />
+    <Flex className="grid-filter-bar" wrap="wrap" gap={12} align="end">
+      <GridFilterField label="Name">
+        <Input
+          allowClear
+          prefix={<SearchOutlined />}
+          placeholder="Name"
+          aria-label="Filter by name"
+          style={{ width: 200 }}
+          value={draft.name}
+          onChange={(event) => onChange({ name: event.target.value })}
+          onPressEnter={onApply}
+        />
+      </GridFilterField>
       {beforeDate}
-      <DatePicker.RangePicker
-        allowClear
-        format={DAY}
-        value={[
-          draft.startedAfter ? dayjs(draft.startedAfter) : null,
-          draft.startedBefore ? dayjs(draft.startedBefore) : null,
-        ]}
-        onChange={(range) =>
-          onChange({
-            startedAfter: range?.[0]?.format(DAY) ?? null,
-            startedBefore: range?.[1]?.format(DAY) ?? null,
-          })
-        }
-      />
-      <Select
-        mode="multiple"
-        allowClear
-        placeholder={stateLabel}
-        aria-label={`Filter by ${stateLabel.toLowerCase()}`}
-        style={{ minWidth: 190 }}
-        value={draft.states}
-        options={states}
-        maxTagCount="responsive"
-        onChange={(values: State[]) => onChange({ states: values })}
-      />
+      <GridFilterField label="Started date range">
+        <DatePicker.RangePicker
+          allowClear
+          format={DAY}
+          value={[
+            draft.startedAfter ? dayjs(draft.startedAfter) : null,
+            draft.startedBefore ? dayjs(draft.startedBefore) : null,
+          ]}
+          onChange={(range) =>
+            onChange({
+              startedAfter: range?.[0]?.format(DAY) ?? null,
+              startedBefore: range?.[1]?.format(DAY) ?? null,
+            })
+          }
+        />
+      </GridFilterField>
+      <GridFilterField label={stateLabel}>
+        <Select
+          mode="multiple"
+          allowClear
+          placeholder={stateLabel}
+          aria-label={`Filter by ${stateLabel.toLowerCase()}`}
+          style={{ minWidth: 190 }}
+          value={draft.states}
+          options={states}
+          maxTagCount="responsive"
+          onChange={(values: State[]) => onChange({ states: values })}
+        />
+      </GridFilterField>
       {extra}
-      <Flex gap={8} style={{ marginLeft: "auto" }} align="center">
+      <Flex className="grid-filter-actions" gap={8} wrap="wrap" align="center">
         <Button type="primary" onClick={onApply}>
           Apply
         </Button>

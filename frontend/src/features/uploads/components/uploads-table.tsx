@@ -9,7 +9,7 @@ import { Alert, App, Button, Card, Flex, Input, Select, Slider, Space, Tag, Tool
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { DataGrid, GridFilterBar } from "@/components/ui/data-grid";
+import { DataGrid, GridFilterBar, GridFilterField } from "@/components/ui/data-grid";
 import {
   DEFAULT_GRID_ORDERING,
   gridFilterParams,
@@ -260,7 +260,7 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
       key: "priority",
       sorter: true,
       sortOrder: sortOrderFor("priority"),
-      width: 80,
+      width: 104,
       align: "center",
     },
     {
@@ -342,27 +342,31 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
           states={STATE_OPTIONS}
           stateLabel="Upload state"
           beforeDate={
-            <Select
-              mode="tags"
-              tokenSeparators={[","]}
-              open={false}
-              allowClear
-              placeholder="Tags (type + Enter)"
-              style={{ minWidth: 200, maxWidth: 320 }}
-              value={draft.tags}
-              aria-label="Filter by tags"
-              onChange={(tags: string[]) => patchDraft({ tags })}
-            />
+            <GridFilterField label="Tags">
+              <Select
+                mode="tags"
+                tokenSeparators={[","]}
+                open={false}
+                allowClear
+                placeholder="Tags (type + Enter)"
+                style={{ minWidth: 200, maxWidth: 320 }}
+                value={draft.tags}
+                aria-label="Filter by tags"
+                onChange={(tags: string[]) => patchDraft({ tags })}
+              />
+            </GridFilterField>
           }
           extra={
-            <Input
-              allowClear
-              placeholder="Uploaded by"
-              style={{ width: 140 }}
-              value={draft.user}
-              aria-label="Filter by uploader"
-              onChange={(event) => patchDraft({ user: event.target.value })}
-            />
+            <GridFilterField label="Uploaded by">
+              <Input
+                allowClear
+                placeholder="Uploaded by"
+                style={{ width: 140 }}
+                value={draft.user}
+                aria-label="Filter by uploader"
+                onChange={(event) => patchDraft({ user: event.target.value })}
+              />
+            </GridFilterField>
           }
           actions={
             <Button
@@ -375,17 +379,8 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
           }
         />
         {advancedOpen && (
-          <Flex
-            vertical
-            gap={8}
-            style={{
-              padding: "12px 16px",
-              background: "rgba(0, 0, 0, 0.025)",
-              border: "1px solid rgba(0, 0, 0, 0.08)",
-              borderRadius: 8,
-            }}
-          >
-            <Flex gap={12} align="center">
+          <Flex className="advanced-filters" vertical gap={12}>
+            <Flex className="advanced-filter-row" gap={12} align="center">
               <Typography.Text type="secondary" style={{ width: 70, fontSize: 13 }}>
                 Size (MB)
               </Typography.Text>
@@ -404,7 +399,7 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
                 {draft.sizeMaxMb === null && " (no cap)"}
               </Typography.Text>
             </Flex>
-            <Flex gap={12} align="center">
+            <Flex className="advanced-filter-row" gap={12} align="center">
               <Typography.Text type="secondary" style={{ width: 70, fontSize: 13 }}>
                 Priority
               </Typography.Text>
@@ -442,7 +437,7 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
         total={uploads.data?.count ?? 0}
         loading={uploads.isPending}
         itemLabel="files"
-        width={1490}
+        width={1514}
         sortKeys={SORT_KEYS}
       />
       <input

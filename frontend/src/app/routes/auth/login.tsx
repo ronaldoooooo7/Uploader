@@ -20,9 +20,9 @@ export function LoginRoute() {
     return <Navigate to={user.data.force_password_change ? paths.auth.password.path : redirectTo} replace />;
 
   return (
-    <Flex justify="center" align="center" style={{ minHeight: "100vh", background: "#f0f2f5" }}>
+    <Flex justify="center" align="center" className="auth-page">
       <main>
-        <Card style={{ width: 360 }}>
+        <Card className="auth-card">
           <Typography.Title level={3} style={{ textAlign: "center" }}>
             Uploader
           </Typography.Title>

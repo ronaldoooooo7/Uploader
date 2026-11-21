@@ -4,7 +4,7 @@ import { Alert, App, Button, Card, Flex, Input, Space } from "antd";
 import type { TableProps } from "antd";
 import { useState } from "react";
 
-import { DataGrid } from "@/components/ui/data-grid";
+import { DataGrid, GridFilterField } from "@/components/ui/data-grid";
 import { describeError } from "@/lib/api-error";
 import { useGridDraft, useGridQuery } from "@/lib/use-grid-query";
 
@@ -98,24 +98,25 @@ export function TechnologyProperties() {
         </Space>
       }
     >
-      <Flex wrap="wrap" align="center" gap={8} style={{ marginBottom: 16 }}>
+      <Flex className="grid-filter-bar" wrap="wrap" align="end" gap={12} style={{ marginBottom: 16 }}>
         {fields.map(({ key, label }) => (
-          <Input
-            key={key}
-            allowClear
-            prefix={<SearchOutlined />}
-            placeholder={label}
-            aria-label={`Filter by ${label.toLowerCase()}`}
-            style={{ width: 200 }}
-            value={draft[key]}
-            onChange={(event) => {
-              const value = event.target.value;
-              setDraft((current) => ({ ...current, [key]: value }));
-            }}
-            onPressEnter={apply}
-          />
+          <GridFilterField key={key} label={label}>
+            <Input
+              allowClear
+              prefix={<SearchOutlined />}
+              placeholder={label}
+              aria-label={`Filter by ${label.toLowerCase()}`}
+              style={{ width: 200 }}
+              value={draft[key]}
+              onChange={(event) => {
+                const value = event.target.value;
+                setDraft((current) => ({ ...current, [key]: value }));
+              }}
+              onPressEnter={apply}
+            />
+          </GridFilterField>
         ))}
-        <Flex gap={8} style={{ marginLeft: "auto" }}>
+        <Flex className="grid-filter-actions" gap={8} wrap="wrap">
           <Button type="primary" onClick={apply}>
             Apply
           </Button>
