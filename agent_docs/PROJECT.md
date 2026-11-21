@@ -33,7 +33,7 @@ The Uploader is a small part of a larger system whose other services are not bui
 | R3 | If a new prompt is not consistent with existing rules/decisions, **ask immediately**: is a rule changing, or is this a new need that does not fit the original goals? Do not silently implement it. |
 | R4 | Every file the agent needs lives in `agent_docs/`. **Approved exception:** tiny pointer files `CLAUDE.md` and `AGENTS.md` at the repo root that only point to `agent_docs/AGENTS.md`. |
 | R5 | `agent_docs/AGENTS.md` explains how agents must work; keep it current. |
-| R6 | The current development machine may run PostgreSQL, MinIO, and Elasticsearch. Monitor available host RAM before and during database and end-to-end runs. Use low-resource settings and stop test services when done. |
+| R6 | The current development machine may run MinIO and Elasticsearch and must use its installed native PostgreSQL on port 5432. Do not install or start another PostgreSQL instance on this machine (owner, 2026-11-20). Monitor available host RAM before and during database and end-to-end runs. Use low-resource settings and stop test services when done. |
 | R7 | Agents may run integration and end-to-end tests on the current development machine when the local tooling and available RAM permit. Report the environment, tests and results. |
 | R8 | Production targets **Ubuntu 24.04**. Keep shared code and deployment assets portable between Windows development and Ubuntu. Check path separators, filename casing, shell scripts, line endings, and executable permissions where relevant. |
 | R9 | Use a separate Git branch for each feature, based on `develop` once its starting point is established. Merge into `develop` only with the owner's explicit approval. Never merge into `main`. Commit or push only with explicit authorization for that action. |
@@ -146,7 +146,7 @@ Errors are JSON: `{"code": "<stable_code>", "detail": "<text>", ...}`. 200 body:
 
 ```json
 {
-  "file_id": "6f1c1a52-62b1-4d55-9d5c-6c2b0b4b7e11",
+  "file_id": "2026/11/07/6f1c1a52-62b1-4d55-9d5c-6c2b0b4b7e11/export.csv",
   "bucket": "uploads",
   "object_key": "2026/11/07/6f1c1a52-62b1-4d55-9d5c-6c2b0b4b7e11/export.csv",
   "download_url": "http://<minio-host>:9000/uploads/2026/11/07/...?X-Amz-Algorithm=...",
@@ -168,7 +168,7 @@ with own MinIO credentials. Order: priority 10 → 0; equal priority → earlies
 
 ### 4.2 Reader API called by the uploader: status
 
-The uploader sends the IDs of the files that are `reading` in its PostgreSQL (with one reader: at most
+The uploader sends the object keys of the files that are `reading` in its PostgreSQL (with one reader: at most
 one ID) and gets their status back (input added 2026-11-09 at the owner's request):
 
 ```
@@ -176,12 +176,12 @@ POST {READER_STATUS_URL}            (set in the uploader's .env)
 X-API-Key: <shared key>
 Content-Type: application/json
 
-{"file_ids": ["6f1c1a52-62b1-4d55-9d5c-6c2b0b4b7e11"]}
+{"file_ids": ["2026/11/07/6f1c1a52-62b1-4d55-9d5c-6c2b0b4b7e11/export.csv"]}
 
 200 OK
 {
   "files": [
-    { "file_id": "6f1c1a52-62b1-4d55-9d5c-6c2b0b4b7e11", "state": "reading",
+    { "file_id": "2026/11/07/6f1c1a52-62b1-4d55-9d5c-6c2b0b4b7e11/export.csv", "state": "reading",
       "lines_read": 120000, "lines_accepted": 118500 }
   ]
 }
@@ -189,7 +189,7 @@ Content-Type: application/json
 
 Rules for the reader:
 
-1. Answer for the requested `file_ids`; `file_id` exactly as received from `new_file` (UUID, case-insensitive).
+1. Answer for the requested `file_ids`; `file_id` exactly as received from `new_file` (the case-sensitive MinIO object key).
 2. `state`: `"reading"` while reading, `"done"` when finished. No failure state.
 3. `lines_read`, `lines_accepted`: non-negative integers (so far / final).
 4. Keep reporting a finished file as `"done"` for 30 days.
@@ -243,7 +243,7 @@ reader                         uploader                              reader stat
 | D20 | Reader states only `reading` / `done`. | owner, 2026-11-07 |
 | D21 | Local PostgreSQL / Node as portable builds, user process, no service (R15). | owner, 2026-11-07 |
 | D22 | Priority 10 = highest. | owner, 2026-11-07 |
-| D23 | Status output identifies files by our `file_id`. | owner, 2026-11-07 |
+| D23 | Status output identifies files by the `file_id` returned by `new_file` (object key, confirmed 2026-11-20). | owner, 2026-11-07 |
 | D24 | Reader keeps `done` files 30 days. | owner, 2026-11-07 |
 | D25 | Status API error → no change, warning only. | owner, 2026-11-07 |
 | D26 | Expiry by inactivity; MinIO stale-upload cleanup raised to 8760 h. | agent, 2026-11-07 |

@@ -1,5 +1,39 @@
 # Development environment
 
+## Visible Windows terminals (2026-11-20)
+
+From the repository root in Command Prompt, run each service in a separate window:
+
+```bat
+.local\manual-review/run.cmd storage
+.local\manual-review/run.cmd backend
+.local\manual-review/run.cmd worker
+.local\manual-review/run.cmd frontend
+```
+
+These local launchers read the root `.env` without writing it. The UI is at http://127.0.0.1:8081/
+because Reader occupies port 8080. Django runs on 8000 and storage on 9000
+(console 9001). Native PostgreSQL stays on 5432. Ctrl+C stops the selected service.
+The frontend serves the existing production build, so source edits require rebuilding.
+
+
+
+## Reader connection (2026-11-20)
+
+The local Reader status endpoint is `http://172.18.0.1:8080/status`.
+Reader occupies port 8080. Uploader's local preview uses port 8081. The Reader key is configured in `.env` and `.env.local`.
+Status polling sends the exact MinIO object keys previously handed to Reader as `file_id`.
+
+## Current PostgreSQL (2026-11-20)
+
+Use the installed native PostgreSQL 18 service at 127.0.0.1:5432.
+The preview database is `uploader_manual_review`; credentials are in the root
+`.env` and `.env.local`. The previous preview database was restored with matching
+row counts across all 14 tables. Its portable PostgreSQL instance is stopped.
+The owner requires using the existing service to conserve memory.
+Do not install or start another PostgreSQL instance on this machine.
+
+
 The current Windows development machine may run PostgreSQL, MinIO, Elasticsearch and
 end-to-end tests (R6–R8). Check installed tools and available RAM on this host before
 using the setup below.
@@ -93,3 +127,12 @@ Django and a browser run, so:
 The root `.env` is generated from `.env.example`: `POSTGRES_HOST=localhost` and random local values
 for every `CHANGE-ME` key (Django secret, PostgreSQL, admin, MinIO, reader key). No MinIO runs here,
 so anything that needs MinIO only works in unit tests (fake storage).
+
+
+## Login troubleshooting (2026-11-20)
+
+The visible launcher uses the root `.env` consistently. Starting services reads
+configuration and does not rewrite env files or reset account passwords.
+`ADMIN_PASSWORD` is used when initially provisioning an account. Later password
+changes are stored as hashes in PostgreSQL. The configured `admin` account was
+created with a temporary password and requires changing it at first login.

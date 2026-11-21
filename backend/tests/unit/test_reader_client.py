@@ -11,7 +11,7 @@ from reader.client import ReaderStatusError, fetch_status
 from tests.mock_reader import make_server
 
 KEY = "unit-reader-key"
-FILE_ID = "6f1c1a52-62b1-4d55-9d5c-6c2b0b4b7e11"
+FILE_ID = "2026/11/21/526d35d3-fe28-4fef-9a4f-301770208437/sample5.txt"
 
 
 @pytest.fixture

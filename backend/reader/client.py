@@ -18,7 +18,7 @@ class ReaderStatusError(Exception):
 
 @dataclass(frozen=True)
 class ReaderFileStatus:
-    file_id: uuid.UUID
+    file_id: str
     state: str
     lines_read: int
     lines_accepted: int
@@ -39,10 +39,14 @@ def parse_status(payload):
     for index, entry in enumerate(payload["files"]):
         if not isinstance(entry, dict):
             raise ReaderStatusError(f"files[{index}] must be an object")
+        file_id = entry.get("file_id")
+        if not isinstance(file_id, str) or not file_id.strip():
+            raise ReaderStatusError(f"files[{index}].file_id must be a non-empty string")
+        # Keep UUID response compatibility for readers deployed before object-key IDs.
         try:
-            file_id = uuid.UUID(str(entry.get("file_id")))
-        except ValueError as exc:
-            raise ReaderStatusError(f"files[{index}].file_id must be a UUID") from exc
+            file_id = str(uuid.UUID(file_id))
+        except ValueError:
+            pass
         state = entry.get("state")
         if state not in STATES:
             raise ReaderStatusError(f"files[{index}].state must be one of {', '.join(STATES)}")
