@@ -28,7 +28,7 @@ export function ProfileRoute() {
           <Avatar
             size={56}
             icon={<UserOutlined />}
-            style={{ background: "#e6f4ff", color: "#1677ff", flexShrink: 0 }}
+            style={{ background: "#eff6ff", color: "#2563eb", flexShrink: 0 }}
           />
           <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
             <Typography.Title level={2} style={{ margin: 0 }}>

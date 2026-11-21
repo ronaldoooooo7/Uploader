@@ -4,6 +4,31 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-21 — Legacy console UI redesign
+
+### Changed
+- Applied the supplied HTML reference's white sidebar, slate background, blue accents, rounded panels, compact tables and controls through the shared Ant Design theme and layout.
+- Kept the existing font family, application state, API calls, permissions and action handlers. No reference scripts or fonts imported.
+- Adapted navigation, account controls, card headers and authentication pages for narrow screens; added a keyboard skip link and visible link focus.
+- Rebuilt the preview served on port 8081 without changing environment files or restarting databases.
+- Follow-up UI audit: strengthened input/placeholder/sorter contrast; explicitly set semantic status backgrounds; restored the original 14px base size while keeping the font family. Added page headings, persistent shared filter labels, balanced summary columns, responsive slider rows, clearer modal sections, larger touch targets and reduced-motion support.
+- Fixed the crowded Priority header and contained long Elastic values within the table. Detailed findings and measured color ratios are in `ui_design_audit.md`.
+
+### Decisions
+- D54 / F-UI-4 record the owner's presentation-only scope.
+
+### Tests
+- Windows: npm run check passed (TypeScript, ESLint, Prettier, all 64 frontend tests).
+- Production build passed; Vite reports its large bundle advisory.
+- Headless Chrome with intercepted fixture APIs: Upload History, Users, Offline technology, Elastic Data, Profile and password pages at 1440px and 390px; login at 390px. No document overflow or page errors. Desktop/mobile upload screenshots visually inspected.
+- Follow-up Chrome checks used populated fixtures at 320, 390, 768, 1024, 1440 and 1920px: no document overflow. Final desktop/mobile dialog checks passed for upload, deletion warning, CSV import, validation errors and autocomplete. Keyboard skip-link activation, unchanged Apply/sort requests, computed font/colors and reduced motion passed with no page errors or write requests.
+- Available RAM during follow-up: approximately 2.0-2.5 GiB. Browser processes closed after checks. No new database services started; backend integration tests were not needed for presentation changes.
+
+### Next
+- Owner approved the UI changes and authorized committing codex/legacy-ui-redesign and merging into develop on 2026-11-21. Preview remains at http://127.0.0.1:8081/. No main merge or push authorized.
+
+---
+
 ## 2026-11-20 — Reader integration and local runtime
 
 ### Changed

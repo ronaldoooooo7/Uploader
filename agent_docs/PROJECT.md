@@ -110,6 +110,7 @@ The Uploader is a small part of a larger system whose other services are not bui
 | F-DOC-1 | Swagger UI at `/api/docs/`, OpenAPI schema at `/api/schema/` (public inside the network; `API_DOCS_ENABLED=false` turns them off). Every endpoint documented with request/response and error codes. Linked from the UI header (owner request 2026-11-08). |
 | F-UI-1 | UI in English, LTR, Gregorian dates; React + TypeScript + Ant Design. |
 | F-UI-2 | Folder structure = bulletproof-react: `src/app` (provider, router, routes), `src/components` (shared), `src/config` (env, paths), `src/features/<feature>/{api,components,hooks,stores,utils}`, `src/lib` (api-client, auth, react-query), `src/testing`, `src/types`, `src/utils`. Kebab-case file names, `@/` alias, no cross-feature imports, shared → features → app — **enforced by ESLint**. |
+| F-UI-4 | Presentation follows the owner-supplied legacy HTML console: white desktop sidebar, slate surfaces and borders, blue accents, compact panels and tables, and responsive navigation. Preserve the existing Ant Design font family and all application logic, state, API calls, permissions and workflows. The legacy HTML is visual reference only; do not import its scripts or fonts. Audit and refine contrast, spacing, proportions, responsive behavior and keyboard usability while retaining the slate/blue character (owner follow-up, 2026-11-21). |
 | F-UI-3 | One axios client (`src/lib/api-client.ts`) with base URL from `VITE_API_URL` (root `.env`, default `/api`); per-feature request files (`get-*.ts` = fetcher + query options + hook, react-query); presigned MinIO URLs through a separate axios instance. No endpoint host in code. |
 
 ### 3.6 Offline technology property
@@ -275,6 +276,8 @@ reader                         uploader                              reader stat
 | D52 | Enable self-service email editing on the Profile page and use English for all replies. | owner requests, 2026-11-17 |
 | D53 | The offline technology catalog is shared by signed-in users. A normalized lowercase pair identifies a duplicate across manual writes and CSV imports. Existing case variants are merged by migration. Suggestions use case-insensitive prefix matching with up to 12 distinct results per field. CSV headers are optional, and the supplied sample includes one. | owner feature request, 2026-11-17 |
 
+| D54 | Redesign the presentation using the supplied Downloads/index.html reference, keeping the current font and functionality. Implement through the shared React layout, Ant Design theme and responsive CSS. | owner request, 2026-11-21 |
+
 ---
 
 ## 6. Architecture
@@ -377,6 +380,7 @@ image at build time (rebuild after changing).
 | 4b | Frontend rewrite (D43) + reader status input (D42) | built 2026-11-09; run 7 passed before later changes |
 | 5 | User management (D50) | implemented on `codex/user-management`; approved for `develop` |
 | 6 | Offline technology property | implemented on `codex/offline-technology-property`; approved for `develop` |
+| 7 | Legacy console UI presentation (D54) | owner approved commit and merge into `develop` on 2026-11-21 |
 
 ---
 
