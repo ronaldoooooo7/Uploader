@@ -2,6 +2,7 @@
 tests/unit/test_reader_client.py and the integration tests use a real HTTP mock reader."""
 
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from django.core.management import call_command
@@ -254,6 +255,56 @@ def test_history_shows_reading_progress(reader, queued, status, auth_api):
 
 
 # ---------------------------------------------------------------- polling
+@pytest.mark.parametrize("state", ["reading", "done"])
+def test_page_refresh_checks_immediately_and_updates_progress(auth_api, queued, status, state):
+    upload = queued(state=UploadState.READING)
+    now = timezone.now()
+    UploadedFile.objects.filter(pk=upload.pk).update(reading_started_at=now, reader_checked_at=now)
+    status.report(upload, state, 123, 120)
+    response = auth_api.post("/api/uploads/refresh-reader-status/")
+    assert response.status_code == 200 and response.data == {"result": state}
+    assert response["Cache-Control"] == "no-store"
+    assert status.asked == [[upload.object_key]]
+    assert refresh(upload).lines_read == 123
+    assert upload.state == (UploadState.READ_DONE if state == "done" else UploadState.READING)
+
+
+def test_page_refresh_skips_other_users_file_but_admin_can_refresh(auth_api, admin_api, queued, status, other_user):
+    upload = queued(state=UploadState.READING)
+    UploadedFile.objects.filter(pk=upload.pk).update(created_by=other_user)
+    status.report(upload, "reading", 15, 12)
+    assert auth_api.post("/api/uploads/refresh-reader-status/").data == {"result": None}
+    assert status.calls == 0
+    assert admin_api.post("/api/uploads/refresh-reader-status/").data == {"result": "reading"}
+    assert status.calls == 1
+
+
+def test_page_refresh_requires_auth_and_skips_idle_files(api, auth_api, queued, status):
+    queued()
+    assert api.post("/api/uploads/refresh-reader-status/").status_code == 401
+    assert auth_api.post("/api/uploads/refresh-reader-status/").data == {"result": None}
+    assert status.calls == 0
+
+
+def test_page_refresh_keeps_progress_when_reader_unavailable(auth_api, queued, status):
+    upload = queued(state=UploadState.READING)
+    UploadedFile.objects.filter(pk=upload.pk).update(lines_read=42)
+    status.error = "status API unreachable"
+    assert auth_api.post("/api/uploads/refresh-reader-status/").data == {"result": "error"}
+    assert refresh(upload).state == UploadState.READING and upload.lines_read == 42
+    assert upload.reader_error == "status API unreachable"
+
+
+def test_page_refresh_respects_password_change_gate(auth_api, user, queued, status):
+    from accounts.models import AccountSecurity
+
+    AccountSecurity.objects.update_or_create(user=user, defaults={"force_password_change": True})
+    queued(state=UploadState.READING)
+    response = auth_api.post("/api/uploads/refresh-reader-status/")
+    assert response.status_code == 403 and response.data["code"] == "password_change_required"
+    assert status.calls == 0
+
+
 def test_poll_waits_for_the_interval(queued, status):
     upload = queued(state=UploadState.READING)
     UploadedFile.objects.filter(pk=upload.pk).update(reading_started_at=timezone.now() - timedelta(minutes=1))
@@ -267,6 +318,56 @@ def test_poll_waits_for_the_interval(queued, status):
 def test_poll_without_reading_file_does_nothing(queued, status):
     queued()
     assert services.poll_reader() is None and status.calls == 0
+
+
+@pytest.mark.parametrize("minutes", [1, 3, 7])
+def test_poll_uses_configured_interval_and_retries_errors(queued, status, settings, minutes):
+    settings.READER = {**settings.READER, "POLL_INTERVAL_MINUTES": minutes}
+    now = timezone.now()
+    upload = queued(state=UploadState.READING)
+    UploadedFile.objects.filter(pk=upload.pk).update(reading_started_at=now)
+    due = now + timedelta(minutes=minutes)
+    assert services.poll_reader(due - timedelta(microseconds=1)) is None
+    assert status.calls == 0
+    status.error = "status API unreachable"
+    assert services.poll_reader(due) == "error"
+    assert refresh(upload).state == UploadState.READING
+    assert services.poll_reader(due + timedelta(minutes=minutes) - timedelta(microseconds=1)) is None
+    assert status.calls == 1
+    status.error = None
+    status.report(upload, "done", 42, 40)
+    assert services.poll_reader(due + timedelta(minutes=minutes)) == "done"
+    assert status.calls == 2
+
+
+def test_worker_loop_polls_repeatedly_without_new_file_requests(queued, status, settings, monkeypatch, caplog):
+    from uploads.management.commands import run_worker
+
+    settings.READER = {**settings.READER, "POLL_INTERVAL_MINUTES": 2}
+    settings.WORKER_TICK_SECONDS = 30
+    start = timezone.now()
+    upload = queued(state=UploadState.READING)
+    UploadedFile.objects.filter(pk=upload.pk).update(reading_started_at=start)
+    status.report(upload, "reading", 42, 40)
+
+    class Clock:
+        elapsed = 0
+
+        def is_set(self):
+            return self.elapsed >= 330
+
+        def wait(self, seconds):
+            self.elapsed += seconds
+
+    clock = Clock()
+    monkeypatch.setattr(run_worker, "threading", SimpleNamespace(Event=lambda: clock))
+    monkeypatch.setattr(run_worker, "signal", SimpleNamespace(SIGTERM=15, SIGINT=2, signal=lambda *_: None))
+    monkeypatch.setattr(services.timezone, "now", lambda: start + timedelta(seconds=clock.elapsed))
+    caplog.set_level("INFO", logger="reader.services")
+    call_command("run_worker")
+    assert status.asked == [[upload.object_key], [upload.object_key]]
+    assert refresh(upload).reader_checked_at == start + timedelta(seconds=240)
+    assert "trigger=scheduled" in caplog.text
 
 
 def test_worker_marks_finished_file(queued, status):

@@ -72,16 +72,21 @@ def apply_status(file_id, outcome, now):
         return "done" if status.state == "done" else "reading"
 
 
-def check_reading_file(now=None):
+def check_reading_file(now=None, *, trigger="manual", user=None):
     """Ask the reader about the file being read and apply the answer. No call if nothing is reading."""
     reading = current_reading()
     if reading is None:
         return None
+    if user is not None and not user.is_superuser and reading.created_by_id != user.pk:
+        return None
+    logger.info("Reader status check started (trigger=%s, file=%s).", trigger, reading.pk)
     try:
         outcome = client.fetch_status([reading.object_key])
     except ReaderStatusError as exc:
         outcome = exc
-    return apply_status(reading.pk, outcome, now or timezone.now())
+    result = apply_status(reading.pk, outcome, now or timezone.now())
+    logger.info("Reader status check finished (trigger=%s, file=%s, result=%s).", trigger, reading.pk, result)
+    return result
 
 
 def poll_reader(now=None):
@@ -89,17 +94,19 @@ def poll_reader(now=None):
     now = now or timezone.now()
     reading = current_reading()
     if reading is None:
+        logger.debug("Reader poll skipped: no file is reading.")
         return None
     last = reading.reader_checked_at or reading.reading_started_at
     if last and now - last < timedelta(minutes=settings.READER["POLL_INTERVAL_MINUTES"]):
+        logger.debug("Reader poll waiting until %s.", last + timedelta(minutes=settings.READER["POLL_INTERVAL_MINUTES"]))
         return None
-    return check_reading_file(now)
+    return check_reading_file(now, trigger="scheduled")
 
 
 def next_file():
     """`new_file`: returns (handed_out, None), (None, still_reading) or (None, None) when the queue is empty."""
     now = timezone.now()
-    check_reading_file(now)  # D30: notice a finished / dropped file right away
+    check_reading_file(now, trigger="new_file")  # D30: notice a finished / dropped file right away
     with transaction.atomic():
         _lock()
         reading = current_reading()

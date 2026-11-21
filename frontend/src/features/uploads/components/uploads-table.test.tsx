@@ -8,7 +8,13 @@ import type { Upload } from "@/types/api";
 import { UploadsTable } from "./uploads-table";
 
 const apiGet = vi.fn();
-vi.mock("@/lib/api-client", () => ({ api: { get: (...args: unknown[]) => apiGet(...args) } }));
+const apiPost = vi.fn();
+vi.mock("@/lib/api-client", () => ({
+  api: {
+    get: (...args: unknown[]) => apiGet(...args),
+    post: (...args: unknown[]) => apiPost(...args),
+  },
+}));
 vi.mock("../utils/upload-runner", () => ({ resumeUpload: vi.fn() }));
 vi.mock("./upload-file-modal", () => ({ UploadFileModal: () => null }));
 vi.mock("./edit-upload-modal", () => ({ EditUploadModal: () => null }));
@@ -61,6 +67,31 @@ function lastOrdering(): string {
 function lastParams(): Record<string, unknown> {
   return (apiGet.mock.calls.at(-1)![1] as { params: Record<string, unknown> }).params;
 }
+
+it("refreshes Reader status then only the current history query without resetting filters", async () => {
+  apiGet.mockReset().mockResolvedValue(pageOf([upload()]));
+  let finish!: (value: unknown) => void;
+  apiPost.mockReset().mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const onChanged = vi.fn();
+  renderWithProviders(<UploadsTable onChanged={onChanged} />, { route: "/?name=report&ordering=size" });
+  await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1));
+  const initialParams = { ...lastParams() };
+  const button = screen.getByRole("button", { name: /Refresh/ });
+  await userEvent.click(button);
+  expect(apiPost).toHaveBeenCalledWith("/uploads/refresh-reader-status/");
+  expect(apiGet).toHaveBeenCalledTimes(1);
+  expect(button).toHaveClass("ant-btn-loading");
+  finish({ data: { result: "reading" } });
+  await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(2));
+  expect(lastParams()).toEqual(initialParams);
+  expect(onChanged).not.toHaveBeenCalled();
+  await waitFor(() => expect(button).not.toHaveClass("ant-btn-loading"));
+});
 
 /** Every sortable column header title. "Upload" uses a lookahead: /^Upload/ would also match
  * "Uploaded by". */

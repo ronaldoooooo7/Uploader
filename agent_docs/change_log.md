@@ -4,6 +4,46 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-21 — Refresh Reader status on Upload History entry
+
+### Changed
+- Opening or reloading Upload History now calls an authenticated status-refresh endpoint once, then refreshes both the history grid and summary. Background data refetches, sorting and filters do not trigger additional Reader calls.
+- Added the requested Refresh button beside Upload file in the Upload History card. It checks Reader status and then reloads only the current history query, retaining filters/sort/page. Loading feedback covers the operation; API errors show a warning and still reload stored history. No browser reload or summary invalidation from this button.
+- Regular users can trigger a check only for their own reading file; administrators can check any reading file. No visible reading file means no Reader call. Existing Reader error/requeue behavior and scheduled polling continue.
+- Preserved pending polling diagnostics on `codex/reader-page-refresh`, branched from develop. Added the `page_refresh` log trigger and documented the endpoint in OpenAPI. Rebuilt the preview and restarted only the backend; root .env checksum unchanged.
+
+### Decisions
+- F-RD-10 / D55 record the owner's request for status checks on page refresh.
+
+### Tests
+- 60 Reader/worker/account tests and 4 OpenAPI tests passed on native PostgreSQL; added endpoint tests for immediate reading/done progress, ownership/admin access, authentication, password-change gate, idle state and Reader failure preservation.
+- All 67 frontend tests (including the Refresh-button regression) and typecheck, ESLint, Prettier passed; production build passed with the existing bundle-size advisory. Added StrictMode request deduplication, cached-view invalidation, return-visit and failure-state regressions.
+- Follow-up button verification in Chrome: checks Reader status then refetches history with the same URL filters/sorting; no summary request, browser reload, page errors or mobile overflow. Added a regression test for request sequencing, scoped refresh and loading feedback.
+- Chrome fixtures verified one call each on entry, browser reload and return navigation, with none from background table refresh. A real browser load/reload through the running backend returned HTTP 200 / reading on both calls and displayed live progress of 157,500 lines read / 157,416 accepted. No page errors, password changes or env edits.
+- Available RAM before verification approximately 1.8 GiB. Used only the installed PostgreSQL service; no Compose stack started.
+
+### Next
+- Owner approved committing codex/reader-page-refresh and merging it into develop on 2026-11-21. Preview remains at http://127.0.0.1:8081/. No main merge or push authorized.
+
+---
+
+## 2026-11-21 — Reader polling diagnosis and logs
+
+### Changed
+- Investigated the reported missing polling cycle. Root `.env` configures 5 minutes, with a 60-second worker tick. No file was reading during inspection. Latest sample1k.txt moved from reading to done in about 10 seconds, consistent with the existing immediate status check on a `new_file` request.
+- No scheduler defect reproduced. Added startup cadence logs, status-call trigger/result logs, and DEBUG messages for idle/waiting decisions. Documented interval semantics and the need to restart Python services after code/env changes.
+- Restarted only backend and worker in visible CMD windows; verified root `.env` checksum unchanged. No stored upload states or Reader configuration were manually changed.
+
+### Tests
+- All 48 Reader client/service and worker tests passed on native PostgreSQL. Added configured interval boundary/error-retry tests and a repeated worker-loop test that polls at 120 and 240 seconds without any new_file requests (virtual time).
+- Live large-file check (owner requested 30-second test): normal poll_reader job with a temporary process-only 0.5-minute override called Reader at 03:51:03, 03:51:34 and 03:52:05 PST (30.512s and 30.831s apart). Saved lines read increased 13,500 -> 21,000 -> 27,500; no errors. Three calls verified, then the bounded observer exited. Root .env checksum unchanged; normal worker remains configured for 5 minutes / 60-second tick.
+- Backend health passed after restart. No frontend changes. No additional PostgreSQL instance or Compose stack started; available RAM approximately 2.1 GiB before tests.
+
+### Next
+- Pending diagnostics are carried into `codex/reader-page-refresh`. Live 30-second scheduled polling verified. The normal worker still uses the unchanged 5-minute env interval; changing persistent cadence requires explicit configuration. Owner approved these diagnostics together with codex/reader-page-refresh on 2026-11-21.
+
+---
+
 ## 2026-11-21 — Legacy console UI redesign
 
 ### Changed

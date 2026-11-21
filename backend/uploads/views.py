@@ -14,11 +14,13 @@ from rest_framework.views import APIView
 
 from core.openapi import NOT_FOUND, UNAUTHORIZED, VALIDATION, error
 from core.query import parse_date
+from reader import services as reader_services
 
 from . import services
 from .models import UploadedFile, UploadState
 from .openapi import (
     PartUrlsResponseSerializer,
+    ReaderRefreshSerializer,
     ResumeResponseSerializer,
     StartUploadResponseSerializer,
     StatsSerializer,
@@ -301,3 +303,18 @@ class StatsView(APIView):
     @extend_schema(tags=["dashboard"], summary="Summary cards", responses={200: StatsSerializer, 401: UNAUTHORIZED})
     def get(self, request):
         return Response(collect_stats(request.user))
+
+
+class RefreshReaderStatusView(APIView):
+    @extend_schema(
+        tags=TAG,
+        summary="Refresh Reader progress when opening upload history",
+        description="Checks the Reader immediately for a visible reading file, regardless of the scheduled "
+        "interval. Regular users can refresh their own file; administrators can refresh any reading file. "
+        "Reader failures preserve progress and store the existing warning. No call if no visible file is reading.",
+        request=None,
+        responses={200: ReaderRefreshSerializer, 401: UNAUTHORIZED},
+    )
+    def post(self, request):
+        result = reader_services.check_reading_file(trigger="page_refresh", user=request.user)
+        return Response({"result": result}, headers={"Cache-Control": "no-store"})

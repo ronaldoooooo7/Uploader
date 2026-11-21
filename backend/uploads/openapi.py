@@ -26,6 +26,13 @@ class UploadEnvelopeSerializer(serializers.Serializer):
     upload = UploadedFileSerializer()
 
 
+class ReaderRefreshSerializer(serializers.Serializer):
+    result = serializers.ChoiceField(
+        choices=["reading", "done", "requeued", "error"], allow_null=True,
+        help_text="null if no visible file is reading; error preserves state and stores the Reader warning.",
+    )
+
+
 class StoredPartSerializer(serializers.Serializer):
     part_number = serializers.IntegerField()
     size = serializers.IntegerField()

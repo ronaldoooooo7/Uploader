@@ -2,9 +2,11 @@ import {
   DownOutlined,
   EditOutlined,
   PlayCircleOutlined,
+  ReloadOutlined,
   UploadOutlined,
   UpOutlined,
 } from "@ant-design/icons";
+import { useMutation } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Flex, Input, Select, Slider, Space, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -24,6 +26,7 @@ import type { Upload, UploadState } from "@/types/api";
 import { formatBytes, formatDate } from "@/utils/format";
 
 import { useUploads, type UploadsQuery } from "../api/get-uploads";
+import { refreshReaderStatus } from "../api/refresh-reader-status";
 import { useLeavePageWarning } from "../hooks/use-leave-page-warning";
 import { isRunning, useUploadJobs, type UploadJob } from "../stores/upload-jobs";
 import { resumeUpload } from "../utils/upload-runner";
@@ -164,6 +167,13 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
     ordering: grid.ordering,
   };
   const uploads = useUploads(query);
+  const refresh = useMutation({
+    mutationFn: refreshReaderStatus,
+    onError: (error) => void message.warning(describeError(error)),
+    onSettled: async () => {
+      await uploads.refetch();
+    },
+  });
   const jobs = useUploadJobs((state) => state.jobs);
   useLeavePageWarning();
 
@@ -319,10 +329,10 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
     <Card
       title="Upload history"
       extra={
-        <Space>
-          {/* <Button icon={<ReloadOutlined />} onClick={() => void uploads.refetch()}>
+        <Space wrap>
+          <Button icon={<ReloadOutlined />} loading={refresh.isPending} onClick={() => refresh.mutate()}>
             Refresh
-          </Button> */}
+          </Button>
           <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>
             Upload file
           </Button>

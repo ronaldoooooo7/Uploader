@@ -136,3 +136,21 @@ configuration and does not rewrite env files or reset account passwords.
 `ADMIN_PASSWORD` is used when initially provisioning an account. Later password
 changes are stored as hashes in PostgreSQL. The configured `admin` account was
 created with a temporary password and requires changing it at first login.
+
+## Reader polling diagnostics (2026-11-21)
+
+Root `.env` currently sets a 5-minute Reader status interval and 60-second worker tick.
+The worker polls only while a row is `reading`. It measures the interval from the
+last check, including checks triggered immediately by `new_file`. Thus frequent
+Reader requests can satisfy status updates without a scheduled call becoming due.
+Files that finish before the interval need no scheduled check.
+
+`run_worker` logs the loaded cadence at startup. `reader.services` logs each call's
+trigger (`scheduled`, `new_file`, or manual) and outcome. DEBUG additionally logs
+idle/waiting decisions. The existing visible terminals do not reload Python code;
+restart backend and worker after code/config edits. Restarting never rewrites `.env`.
+
+Opening/reloading Upload History also triggers one immediate status check through
+`POST /api/uploads/refresh-reader-status/`, logged as `trigger=page_refresh`. The
+response is followed by a table/summary refetch. Background UI polling does not
+call this endpoint. The check uses the same visibility and account gates as uploads.
