@@ -121,7 +121,8 @@ The Uploader is a small part of a larger system whose other services are not bui
 | ID | Feature |
 |----|---------|
 | F-OT-1 | Signed-in users can create, list, edit, and delete shared website path pattern and technology pairs. The table uses the shared grid with separate case-insensitive substring filters, sorting, and pagination. Manual create and edit forms provide distinct autocomplete suggestions for both fields. |
-| F-OT-2 | CSV import accepts UTF-8 records with exactly two columns, `pattern,technology`, with an optional header. Limit is 10 MiB per file on the client and server. Values are trimmed and case-folded to lowercase for storage and display. The field limits are 512 characters for path patterns and 128 for technologies. An exact pattern-and-technology pair is unique. Imports bulk insert new pairs, count duplicates across the file and database, and roll back when a row is malformed. |
+| F-OT-2 | CSV import accepts UTF-8 records with `pattern,technology` and an optional third `sensitivity` column. Headers are optional. Limit is 10 MiB per file on the client and server. Values are trimmed and case-folded to lowercase for storage. The field limits are 512 characters for path patterns and 128 for technologies. An exact pattern-and-technology pair is unique. Imports bulk insert new pairs, count duplicates across the file and database, and roll back when a row is malformed. |
+| F-OT-3 | Sensitivity is Low, Medium or High. Existing records, manual creates without a level and CSV rows with missing or blank sensitivity default to Medium. The add and edit dialogs offer a sensitivity selector and the grid can display, filter and sort by level. The sidebar reads Offline technology. The import dialog places the outline Sample CSV button beside the primary Select CSV button. |
 
 ---
 
@@ -284,6 +285,7 @@ reader                         uploader                              reader stat
 | D55 | Add an immediate status check on Upload History entry and browser reload, in addition to the existing worker/new_file checks. Preserve upload ownership permissions and refresh the displayed data after the check. | owner request, 2026-11-21 |
 | D56 | Audit application-wide backend and frontend test coverage and add unit and integration regressions for unverified workflows, edge cases, and error recovery. Measure the suites against the same source sets before and after the expansion. | owner request, 2026-11-21 |
 | D57 | Apply the configured stale multipart expiry to the local object store. After a successful first-login or profile password change, clear the session and show “Password updated. Sign in again.” on the login page. | owner follow-up, 2026-11-21 |
+| D60 | Add three sensitivity levels and default missing imports to Medium. Retain two-column CSV support and preserve the existing level on duplicate pairs. Place the import buttons side by side in distinct styles and shorten the sidebar label. | owner request, 2026-11-22 |
 
 ---
 
@@ -387,7 +389,7 @@ image at build time (rebuild after changing).
 | 4 | React UI, full docker | done (run 4); CORS fix + Swagger after the owner's manual test |
 | 4b | Frontend rewrite (D43) + reader status input (D42) | built 2026-11-09; run 7 passed before later changes |
 | 5 | User management (D50) | implemented on `codex/user-management`; approved for `develop` |
-| 6 | Offline technology property | implemented on `codex/offline-technology-property`; approved for `develop` |
+| 6 | Offline technology property | base feature and D60 follow-up approved for `develop` |
 | 7 | Legacy console UI presentation (D54) | owner approved commit and merge into `develop` on 2026-11-21 |
 | 8 | Reader polling diagnostics, page-entry check and history Refresh button (D55) | owner approved commit and merge of `codex/reader-page-refresh` into `develop` on 2026-11-21 |
 | 9 | Test coverage expansion and audit fixes (D56, D57) | owner approved commit and merge of `codex/comprehensive-test-coverage` into `develop` on 2026-11-21 |

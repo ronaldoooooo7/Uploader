@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Alert, App, AutoComplete, Form, Input, Modal } from "antd";
+import { Alert, App, AutoComplete, Form, Input, Modal, Radio } from "antd";
 
 import { describeError } from "@/lib/api-error";
 
@@ -9,6 +9,7 @@ import {
   type PropertyFields,
   type TechnologyProperty,
 } from "../api/get-technology-properties";
+import { sensitivityOptions } from "../utils/sensitivity";
 
 export function EditTechnologyDialog({
   property,
@@ -51,7 +52,7 @@ export function EditTechnologyDialog({
       <Form
         form={form}
         layout="vertical"
-        initialValues={property}
+        initialValues={property ?? { sensitivity: "medium" }}
         disabled={save.isPending}
         onFinish={(fields) => save.mutate(fields)}
       >
@@ -72,6 +73,9 @@ export function EditTechnologyDialog({
           <AutoComplete filterOption={false} options={technology.data?.map((value) => ({ value }))}>
             <Input placeholder="WordPress" maxLength={128} />
           </AutoComplete>
+        </Form.Item>
+        <Form.Item name="sensitivity" label="Sensitivity" rules={[{ required: true }]}>
+          <Radio.Group aria-label="Sensitivity" options={sensitivityOptions} />
         </Form.Item>
       </Form>
     </Modal>

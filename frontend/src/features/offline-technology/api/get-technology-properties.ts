@@ -3,12 +3,15 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import type { Page } from "@/types/api";
 
+import type { Sensitivity } from "../utils/sensitivity";
+
 const endpoint = "/offline-technology-properties/";
 export const propertyQueryKey = ["offline-technology-properties"] as const;
 
 export interface PropertyFields {
   pattern: string;
   technology: string;
+  sensitivity: Sensitivity;
 }
 
 export interface TechnologyProperty extends PropertyFields {
@@ -42,7 +45,7 @@ export async function importTechnologyProperties(file: File) {
   return data;
 }
 
-export function useTechnologySuggestions(field: keyof PropertyFields, query: string) {
+export function useTechnologySuggestions(field: "pattern" | "technology", query: string) {
   const q = query.trim();
   return useQuery({
     queryKey: [...propertyQueryKey, "suggestions", field, q],

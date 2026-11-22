@@ -1,4 +1,5 @@
 from django.db import IntegrityError, transaction
+from django.db.models import Case, When
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import generics
 from rest_framework.parsers import MultiPartParser
@@ -9,7 +10,7 @@ from core.exceptions import ApiError
 from core.openapi import VALIDATION, error
 
 from .csv_import import CsvSizeLimitHandler, import_csv
-from .models import TechnologyProperty, normalize_value
+from .models import Sensitivity, TechnologyProperty, normalize_value
 from .serializers import (
     CsvResultSerializer,
     CsvUploadSerializer,
@@ -46,7 +47,8 @@ class TechnologyPropertyView:
     get=extend_schema(tags=TAG, parameters=[
         OpenApiParameter("pattern", str, description="Case-insensitive substring match."),
         OpenApiParameter("technology", str, description="Case-insensitive substring match."),
-        OpenApiParameter("ordering", str, description="pattern or technology, with an optional - prefix."),
+        OpenApiParameter("sensitivity", str, enum=Sensitivity.values, description="Exact sensitivity level."),
+        OpenApiParameter("ordering", str, description="pattern, technology, or sensitivity, with an optional - prefix."),
     ]),
     post=extend_schema(tags=TAG, responses={201: TechnologyPropertySerializer, 409: DUPLICATE}),
 )
@@ -57,8 +59,15 @@ class TechnologyPropertyListView(TechnologyPropertyView, generics.ListCreateAPIV
         for field in ("pattern", "technology"):
             if value := normalize_value(params.get(field, "")):
                 queryset = queryset.filter(**{f"{field}__contains": value})
+        if sensitivity := normalize_value(params.get("sensitivity", "")):
+            queryset = queryset.filter(sensitivity=sensitivity)
         ordering = params.get("ordering", "")
-        if ordering not in ("pattern", "-pattern", "technology", "-technology"):
+        if ordering in ("sensitivity", "-sensitivity"):
+            queryset = queryset.alias(sensitivity_rank=Case(*(
+                When(sensitivity=level, then=rank) for rank, level in enumerate(Sensitivity)
+            )))
+            ordering = f"{ordering}_rank"
+        elif ordering not in ("pattern", "-pattern", "technology", "-technology"):
             ordering = "-pk"
         return queryset.order_by(ordering, "pk")
 

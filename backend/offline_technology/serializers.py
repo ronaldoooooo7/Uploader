@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import TechnologyProperty, normalize_value
+from .models import Sensitivity, TechnologyProperty, normalize_value
 
 
 class NormalizedField(serializers.CharField):
@@ -8,13 +8,21 @@ class NormalizedField(serializers.CharField):
         return normalize_value(super().to_internal_value(data))
 
 
+class SensitivityField(serializers.ChoiceField):
+    def to_internal_value(self, data):
+        return super().to_internal_value(normalize_value(data) if isinstance(data, str) else data)
+
+
 class TechnologyPropertySerializer(serializers.ModelSerializer):
     pattern = NormalizedField(max_length=TechnologyProperty._meta.get_field("pattern").max_length)
     technology = NormalizedField(max_length=TechnologyProperty._meta.get_field("technology").max_length)
+    sensitivity = SensitivityField(
+        choices=Sensitivity.choices, required=False, help_text="Defaults to medium when creating a property.",
+    )
 
     class Meta:
         model = TechnologyProperty
-        fields = ("id", "pattern", "technology")
+        fields = ("id", "pattern", "technology", "sensitivity")
         validators = []  # Enforce uniqueness in PostgreSQL, including concurrent writes.
 
 

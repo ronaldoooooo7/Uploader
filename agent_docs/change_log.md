@@ -4,6 +4,28 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-22 — Phase 6 — Offline technology sensitivity
+
+### Added and changed
+
+- Added Low, Medium and High to the property forms, API and table, including filtering and sorting by level. The database migration assigns Medium to existing rows.
+- CSV import accepts an optional third sensitivity column and assigns Medium to missing or blank values. Invalid levels roll back the import, and duplicate pairs keep their stored sensitivity.
+- Placed the outline Sample CSV and blue Select CSV buttons side by side, and shortened the sidebar label to Offline technology.
+- Replaced the property form's sensitivity dropdown with three visible radio choices. Disabled the popup tooltip on shared sortable table headers while retaining sort indicators and behavior.
+
+### Decisions
+
+- D60 records the requested changes. Two-column files and the existing pattern-and-technology uniqueness rule continue to work.
+
+### Tests
+
+- All 16 catalog backend tests and an existing-row migration check passed on an isolated database using native PostgreSQL.
+- All 90 frontend tests, type checking, lint, formatting and the production build passed. Chrome verified the buttons' alignment and distinct colors at 320, 390 and 1280px, the sample download and the shortened navigation label using API fixtures.
+
+### Next
+
+- The owner verified the local preview and approved committing and merging `codex/offline-technology-sensitivity` into `develop`.
+
 ## 2026-11-21 — Phase 9 — Local storage expiry and password-change confirmation
 
 ### Fixed

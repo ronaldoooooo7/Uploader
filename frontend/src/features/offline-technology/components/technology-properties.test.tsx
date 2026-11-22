@@ -8,7 +8,7 @@ import { renderWithProviders } from "@/testing/test-utils";
 import { TechnologyProperties } from "./technology-properties";
 
 const endpoint = "/offline-technology-properties/";
-const row = { id: 11, pattern: "/health", technology: "service" };
+const row = { id: 11, pattern: "/health", technology: "service", sensitivity: "low" };
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -16,6 +16,7 @@ it("applies each draft filter, sorts on the server, and resets the URL-backed qu
   const get = vi.spyOn(api, "get").mockResolvedValue({ data: { results: [row], count: 1 } });
   renderWithProviders(<TechnologyProperties />);
   await screen.findByText("/health");
+  expect(screen.getByRole("cell", { name: "Low" })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Filter by path pattern"), { target: { value: "  Health " } });
   fireEvent.change(screen.getByLabelText("Filter by technology"), { target: { value: "SER" } });
   expect(get).toHaveBeenCalledTimes(1);
@@ -25,6 +26,18 @@ it("applies each draft filter, sorts on the server, and resets the URL-backed qu
   fireEvent.click(screen.getByRole("columnheader", { name: /^Technology/ }));
   await waitFor(() =>
     expect(params()).toEqual({ pattern: "Health", technology: "SER", ordering: "technology" }),
+  );
+  await userEvent.click(screen.getByRole("combobox", { name: "Filter by sensitivity" }));
+  await userEvent.click(await screen.findByText("High", { selector: ".ant-select-item-option-content" }));
+  fireEvent.click(screen.getByText("Apply"));
+  fireEvent.click(screen.getByRole("columnheader", { name: /^Sensitivity/ }));
+  await waitFor(() =>
+    expect(params()).toEqual({
+      pattern: "Health",
+      technology: "SER",
+      sensitivity: "high",
+      ordering: "sensitivity",
+    }),
   );
   fireEvent.click(screen.getByText("Reset"));
   await waitFor(() => expect(params()).toEqual({}));
@@ -47,6 +60,7 @@ it("requests suggestions for both fields and allows correction of a rejected cre
   renderWithProviders(<TechnologyProperties />);
   fireEvent.click(screen.getByRole("button", { name: /Add property/ }));
   const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByRole("radio", { name: "Medium" })).toBeChecked();
   const pattern = dialog.getByPlaceholderText("/wp-admin/");
   const tech = dialog.getByPlaceholderText("WordPress");
   fireEvent.change(pattern, { target: { value: "/h" } });
@@ -63,7 +77,11 @@ it("requests suggestions for both fields and allows correction of a rejected cre
   fireEvent.change(pattern, { target: { value: "/new" } });
   fireEvent.click(dialog.getByText("Save"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(save).toHaveBeenLastCalledWith(endpoint, { pattern: "/new", technology: "s" });
+  expect(save).toHaveBeenLastCalledWith(endpoint, {
+    pattern: "/new",
+    technology: "s",
+    sensitivity: "medium",
+  });
 });
 
 it("edits the selected row and returns to the preceding page after deleting its last result", async () => {
@@ -75,10 +93,16 @@ it("edits the selected row and returns to the preceding page after deleting its 
   renderWithProviders(<TechnologyProperties />, { route: "/?page=2&technology=serv" });
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   const edit = within(screen.getByRole("dialog"));
+  expect(edit.getByRole("radio", { name: "Low" })).toBeChecked();
+  await userEvent.click(edit.getByRole("radio", { name: "High" }));
   fireEvent.change(edit.getByDisplayValue("service"), { target: { value: "service2" } });
   fireEvent.click(edit.getByText("Save"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(update).toHaveBeenCalledWith(endpoint + "11/", { pattern: "/health", technology: "service2" });
+  expect(update).toHaveBeenCalledWith(endpoint + "11/", {
+    pattern: "/health",
+    technology: "service2",
+    sensitivity: "high",
+  });
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(remove).not.toHaveBeenCalled();
   fireEvent.click(within(await screen.findByRole("dialog")).getByText("Delete"));
@@ -106,8 +130,11 @@ it("provides the sample and enforces the CSV size boundary before sending multip
   fireEvent.click(screen.getByRole("button", { name: /Import CSV/ }));
   const dialog = screen.getByRole("dialog");
   const sample = within(dialog).getByRole("link", { name: /Sample CSV/ });
+  const select = within(dialog).getByRole("button", { name: "Select CSV" });
+  expect(sample).toHaveClass("ant-btn-default");
+  expect(select).toHaveClass("ant-btn-primary");
   expect(decodeURIComponent(sample.getAttribute("href")!)).toContain(
-    "pattern,technology\r\n/wp-admin/,WordPress",
+    "pattern,technology,sensitivity\r\n/wp-admin/,WordPress,high",
   );
   const submit = within(dialog).getByRole("button", { name: "Import" });
   expect(submit).toBeDisabled();
