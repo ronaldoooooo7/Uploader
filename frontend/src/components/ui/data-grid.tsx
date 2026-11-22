@@ -128,6 +128,7 @@ export function DataGrid<T extends { id: string | number }>({
   return (
     <Table<T>
       rowKey="id"
+      showSorterTooltip={false}
       size="middle"
       tableLayout="fixed"
       scroll={{ x: width }}

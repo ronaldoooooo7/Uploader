@@ -8,7 +8,7 @@ from rest_framework.exceptions import ValidationError
 
 from core.exceptions import ApiError
 
-from .models import TechnologyProperty
+from .models import Sensitivity, TechnologyProperty
 from .serializers import TechnologyPropertySerializer
 
 MAX_CSV_BYTES = 10 * 1024 * 1024
@@ -41,27 +41,32 @@ class CsvSizeLimitHandler(FileUploadHandler):
 def _records(text):
     reader = csv.reader(text, strict=True)
     fields = TechnologyPropertySerializer().fields
+    header = ("pattern", "technology", "sensitivity")
     first = True
     try:
         for row in reader:
             if not row:
                 continue
-            if len(row) != 2:
-                raise ValidationError({"file": f"Line {reader.line_num} must contain exactly two columns."})
+            if len(row) not in (2, 3):
+                raise ValidationError({
+                    "file": f"Line {reader.line_num} must contain two or three columns.",
+                })
             values = [value.strip() for value in row]
-            if first and [value.lower() for value in values] == ["pattern", "technology"]:
+            if first and tuple(value.lower() for value in values) == header[:len(values)]:
                 first = False
                 continue
             first = False
             try:
+                sensitivity = values[2] if len(values) == 3 else ""
                 yield (
                     fields["pattern"].run_validation(values[0]),
                     fields["technology"].run_validation(values[1]),
+                    fields["sensitivity"].run_validation(sensitivity) if sensitivity else Sensitivity.MEDIUM,
                 )
             except ValidationError as exc:
                 raise ValidationError({"file": f"Line {reader.line_num}: {exc.detail[0]}"}) from exc
     except (UnicodeDecodeError, csv.Error) as exc:
-        raise ValidationError({"file": "Use a valid UTF-8 CSV file with exactly two columns."}) from exc
+        raise ValidationError({"file": "Use a valid UTF-8 CSV file with two or three columns."}) from exc
 
 
 @transaction.atomic
@@ -77,12 +82,12 @@ def import_csv(upload):
             # Serialize bounded imports so overlapping batches cannot deadlock each other.
             cursor.execute(f"LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE")
             while batch := list(islice(records, BATCH_SIZE)):
-                patterns, technologies = zip(*batch)
+                patterns, technologies, sensitivities = zip(*batch)
                 cursor.execute(
-                    f"INSERT INTO {table} (pattern, technology) "
-                    "SELECT * FROM unnest(%s::varchar[], %s::varchar[]) "
+                    f"INSERT INTO {table} (pattern, technology, sensitivity) "
+                    "SELECT * FROM unnest(%s::varchar[], %s::varchar[], %s::varchar[]) "
                     "ON CONFLICT (pattern, technology) DO NOTHING",
-                    (list(patterns), list(technologies)),
+                    (list(patterns), list(technologies), list(sensitivities)),
                 )
                 total += len(batch)
                 inserted += cursor.rowcount

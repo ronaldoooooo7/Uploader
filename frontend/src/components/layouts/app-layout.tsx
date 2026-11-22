@@ -58,7 +58,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               {
                 key: paths.app.offlineTechnology.path,
                 icon: <TagsOutlined />,
-                label: "Offline technology property",
+                label: "Offline technology",
               },
               ...(user.data?.is_superuser
                 ? [{ key: paths.app.users.path, icon: <TeamOutlined />, label: "Users" }]

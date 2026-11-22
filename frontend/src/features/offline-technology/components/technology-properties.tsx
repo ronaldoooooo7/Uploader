@@ -1,6 +1,6 @@
 import { ClearOutlined, PlusOutlined, SearchOutlined, UploadOutlined } from "@ant-design/icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Flex, Input, Space } from "antd";
+import { Alert, App, Button, Card, Flex, Input, Select, Space } from "antd";
 import type { TableProps } from "antd";
 import { useState } from "react";
 
@@ -14,6 +14,7 @@ import {
   useTechnologyProperties,
   type TechnologyProperty,
 } from "../api/get-technology-properties";
+import { sensitivityLabels, sensitivityOptions } from "../utils/sensitivity";
 import { EditTechnologyDialog } from "./edit-technology-dialog";
 import { ImportTechnologyDialog } from "./import-technology-dialog";
 
@@ -32,9 +33,15 @@ export function TechnologyProperties() {
   const applied = {
     pattern: grid.params.get("pattern") ?? "",
     technology: grid.params.get("technology") ?? "",
+    sensitivity: grid.params.get("sensitivity")?.toLowerCase() || null,
   };
   const [draft, setDraft] = useGridDraft(applied);
-  const apply = () => grid.apply({ pattern: draft.pattern.trim(), technology: draft.technology.trim() });
+  const apply = () =>
+    grid.apply({
+      pattern: draft.pattern.trim(),
+      technology: draft.technology.trim(),
+      sensitivity: draft.sensitivity,
+    });
   const refresh = () => void queryClient.invalidateQueries({ queryKey: propertyQueryKey });
 
   function confirmDelete(property: TechnologyProperty) {
@@ -67,6 +74,14 @@ export function TechnologyProperties() {
       sortOrder: grid.sortOrderFor(key),
       ellipsis: true,
     })),
+    {
+      title: "Sensitivity",
+      key: "sensitivity",
+      width: 140,
+      sorter: true,
+      sortOrder: grid.sortOrderFor("sensitivity"),
+      render: (_, property) => sensitivityLabels[property.sensitivity],
+    },
     {
       title: "Actions",
       key: "actions",
@@ -116,6 +131,19 @@ export function TechnologyProperties() {
             />
           </GridFilterField>
         ))}
+        <GridFilterField label="Sensitivity">
+          <Select
+            allowClear
+            placeholder="Sensitivity"
+            aria-label="Filter by sensitivity"
+            style={{ width: 160 }}
+            value={draft.sensitivity ?? undefined}
+            options={sensitivityOptions}
+            onChange={(sensitivity) =>
+              setDraft((current) => ({ ...current, sensitivity: sensitivity ?? null }))
+            }
+          />
+        </GridFilterField>
         <Flex className="grid-filter-actions" gap={8} wrap="wrap">
           <Button type="primary" onClick={apply}>
             Apply
@@ -124,7 +152,7 @@ export function TechnologyProperties() {
             type="text"
             icon={<ClearOutlined />}
             onClick={() => {
-              setDraft(() => ({ pattern: "", technology: "" }));
+              setDraft(() => ({ pattern: "", technology: "", sensitivity: null }));
               grid.reset();
             }}
           >
@@ -142,7 +170,7 @@ export function TechnologyProperties() {
         total={properties.data?.count ?? 0}
         loading={properties.isPending}
         itemLabel="properties"
-        width={760}
+        width={900}
       />
       {edit && (
         <EditTechnologyDialog

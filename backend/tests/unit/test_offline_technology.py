@@ -21,6 +21,7 @@ def test_crud_filters_sort_and_pair_uniqueness(api, auth_api):
     assert api.get(URL).status_code == 401
     first = auth_api.post(URL, {"pattern": " /wp-admin/ ", "technology": "WordPress"}, format="json")
     assert first.status_code == 201
+    assert first.data["sensitivity"] == "medium"
     target = f"{URL}{first.data['id']}/"
     assert first.data["pattern"] == "/wp-admin/" and first.data["technology"] == "wordpress"
     assert auth_api.post(URL, {"pattern": "/WP-ADMIN/", "technology": "WORDPRESS"}, format="json").status_code == 409
@@ -39,6 +40,35 @@ def test_crud_filters_sort_and_pair_uniqueness(api, auth_api):
     assert auth_api.get(target).status_code == 404
 
 
+def test_sensitivity_crud_validation_filter_and_ordering(auth_api):
+    for level in (" HIGH ", "medium", "low"):
+        response = auth_api.post(URL, {"pattern": f"/{level.strip()}", "technology": "tech", "sensitivity": level}, format="json")
+        assert response.status_code == 201, response.data
+        assert response.data["sensitivity"] == level.strip().lower()
+
+    assert [row["sensitivity"] for row in auth_api.get(URL, {"ordering": "sensitivity"}).data["results"]] == [
+        "low", "medium", "high",
+    ]
+    assert [row["sensitivity"] for row in auth_api.get(URL, {"ordering": "-sensitivity"}).data["results"]] == [
+        "high", "medium", "low",
+    ]
+    [high] = auth_api.get(URL, {"sensitivity": "HIGH"}).data["results"]
+    target = f"{URL}{high['id']}/"
+    invalid = auth_api.patch(target, {"sensitivity": "critical"}, format="json")
+    assert invalid.status_code == 400
+    assert "sensitivity" in invalid.data["errors"]
+    assert auth_api.patch(target, {"technology": "updated"}, format="json").data["sensitivity"] == "high"
+    assert auth_api.patch(target, {"sensitivity": "low"}, format="json").data["sensitivity"] == "low"
+    assert auth_api.post(
+        URL, {"pattern": "/high", "technology": "updated", "sensitivity": "high"}, format="json",
+    ).status_code == 409
+
+
+def test_database_rejects_invalid_sensitivity():
+    with pytest.raises(IntegrityError), transaction.atomic():
+        TechnologyProperty.objects.create(pattern="/wp-admin/", technology="wordpress", sensitivity="other")
+
+
 def test_csv_uses_database_uniqueness_and_exact_counts(auth_api):
     TechnologyProperty.objects.create(pattern="/wp-admin/", technology="wordpress")
     response = upload_csv(auth_api, b"\xef\xbb\xbfpattern,technology\r\n"
@@ -49,13 +79,30 @@ def test_csv_uses_database_uniqueness_and_exact_counts(auth_api):
     assert response.data == {"total": 5, "inserted": 2, "duplicates": 3}
     assert upload_csv(auth_api, b"/health/,Prometheus\n").data == {"total": 1, "inserted": 1, "duplicates": 0}
     assert TechnologyProperty.objects.filter(pattern="/api,health/").exists()
+    assert TechnologyProperty.objects.get(pattern="/health/").sensitivity == "medium"
+
+
+def test_csv_optional_sensitivity_preserves_existing_pairs(auth_api):
+    TechnologyProperty.objects.create(pattern="/saved", technology="tech", sensitivity="high")
+    response = upload_csv(auth_api, (
+        b" Pattern , TECHNOLOGY , Sensitivity\r\n"
+        b"/saved,TECH,low\r\n/explicit,Tech, LOW \r\n/EXPLICIT,tech,high\r\n"
+        b"/blank,Tech, \r\n/missing,Tech\r\n/explicit-high,Tech,HIGH\r\n"
+    ))
+    assert response.status_code == 200, response.data
+    assert response.data == {"total": 6, "inserted": 4, "duplicates": 2}
+    assert dict(TechnologyProperty.objects.values_list("pattern", "sensitivity")) == {
+        "/saved": "high", "/explicit": "low", "/blank": "medium", "/missing": "medium", "/explicit-high": "high",
+    }
+    assert upload_csv(auth_api, b"/no-header,Tech,high\n").status_code == 200
+    assert TechnologyProperty.objects.get(pattern="/no-header").sensitivity == "high"
 
 
 def test_bad_csv_rolls_back_prior_batches(auth_api):
     rows = "".join(f"/path/{index},Technology\n" for index in range(BATCH_SIZE + 1))
-    response = upload_csv(auth_api, (rows + "/extra,Technology,Unexpected\n").encode())
+    response = upload_csv(auth_api, (rows + "/extra,Technology,low,Unexpected\n").encode())
     assert response.status_code == 400
-    assert "exactly two columns" in response.data["errors"]["file"]
+    assert "two or three columns" in response.data["errors"]["file"]
     assert not TechnologyProperty.objects.exists()
     assert upload_csv(auth_api, b"/path,\xff\n").status_code == 400
 
@@ -103,6 +150,7 @@ def test_full_case_folding_matches_manual_and_search(auth_api):
 
 @pytest.mark.parametrize("bad_row", [
     b'/bad,"unterminated', b"/bad,  ", b"," + b"x" * 129, b"/" + b"p" * 512 + b",tech",
+    b"/bad,tech,critical",
 ])
 def test_csv_invalid_rows_rollback_and_preserve_existing_values(auth_api, bad_row, monkeypatch):
     monkeypatch.setattr("offline_technology.csv_import.BATCH_SIZE", 1)

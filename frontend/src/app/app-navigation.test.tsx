@@ -39,7 +39,7 @@ it("boots the real router at a deep link and navigates from an unknown path to t
     const nav = within(screen.getByRole("navigation", { name: "Main" }));
     fireEvent.click(nav.getByText("Elastic Data"));
     expect(await screen.findByText("Fixture event")).toBeInTheDocument();
-    fireEvent.click(nav.getByText("Offline technology property"));
+    fireEvent.click(nav.getByText("Offline technology", { exact: true }));
     expect(await screen.findByRole("button", { name: /Add property/ })).toBeInTheDocument();
     await waitFor(() => expect(window.location.pathname).toBe("/offline-technology-property"));
     expect(post).toHaveBeenCalledWith("/uploads/refresh-reader-status/");
