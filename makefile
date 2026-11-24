@@ -12,15 +12,8 @@ SHELL := /bin/bash
 ENV_LOCAL := .env.local
 ENV_DOCKER := .env.docker
 
-# Load local env for Make-time variables if present (ports, etc.). Shell commands source explicitly.
-ifneq (,$(wildcard $(ENV_LOCAL)))
-include $(ENV_LOCAL)
-export
-else ifneq (,$(wildcard .env))
-include .env
-export
-endif
-
+# Pass each environment file directly to its consumer. Exporting local settings
+# here would override Compose interpolation from --env-file.
 DC_FULL := docker compose --env-file $(ENV_DOCKER)
 DC_INFRA := docker compose -f docker-compose.yml -f docker-compose.infra.yml --env-file $(ENV_LOCAL)
 DC_TEST := docker compose -f docker-compose.test.yml

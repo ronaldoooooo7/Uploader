@@ -1,5 +1,22 @@
 # Development environment
 
+## Full Docker stack on Ubuntu
+
+Keep `.env.docker` private and set its permissions to `600` on Ubuntu. It uses fresh-install credentials
+and Docker-network addresses. For an existing deployment restore its database and MinIO credentials
+and Django secret before starting. Set the actual browser host and origins, plus the Reader status
+URL reachable from the containers. If Reader runs outside the stack, set `MINIO_PUBLIC_ENDPOINT`
+to an address it can reach and verify that both services use the same Reader API key.
+
+```bash
+docker compose --env-file .env.docker config --quiet
+make up-build
+docker compose --env-file .env.docker ps
+```
+
+Production Compose keeps PostgreSQL inside its container network. Use the native PostgreSQL
+service on port 5432 for testing on the Windows development machine.
+
 ## Visible Windows terminals (2026-11-20)
 
 From the repository root in Command Prompt, run each service in a separate window:
