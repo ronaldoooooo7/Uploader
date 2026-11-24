@@ -4,6 +4,21 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-22 — Phase 4 — Restore the Docker environment
+
+### Fixed
+
+- Restored the ignored `.env.docker` for a fresh full-stack deployment. The Makefile now lets each Compose target load its own environment file without exporting local settings.
+
+### Tests
+
+- Standalone Docker Compose validated the effective configuration and matched PostgreSQL and MinIO settings across the services. Django's system check passed with `.env.docker`.
+- Image build and container startup require a Docker engine. The Windows host has no engine pipe or installed WSL distribution. Native PostgreSQL continued serving port 5432.
+
+### Next
+
+- The owner confirmed the Docker setup worked and approved merging into `develop` and pushing it to GitHub on 2026-11-24.
+
 ## 2026-11-22 — Phase 6 — Offline technology sensitivity
 
 ### Added and changed
