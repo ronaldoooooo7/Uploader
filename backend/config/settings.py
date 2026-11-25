@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "core",
     "accounts",
     "offline_technology",
+    "audit_inventory",
     "uploads",
     "reader",
     "elastic",

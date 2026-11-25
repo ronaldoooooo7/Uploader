@@ -10,12 +10,12 @@ from tests.conftest import client_for
 
 
 @pytest.mark.django_db(transaction=True)
-def test_overlapping_imports_report_accurate_counts_across_both_commits(user):
+def test_overlapping_imports_report_accurate_counts_across_both_commits(admin_user):
     start = Barrier(2)
 
     def import_rows(unique_path):
         try:
-            client = client_for(user)
+            client = client_for(admin_user)
             content = f"/shared,Tech\n/{unique_path},Tech\n/SHARED,TECH\n".encode()
             upload = SimpleUploadedFile("patterns.csv", content, content_type="text/csv")
             start.wait(timeout=10)

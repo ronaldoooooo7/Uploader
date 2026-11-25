@@ -100,18 +100,6 @@ export interface Stats {
   generated_at: string;
 }
 
-export type ElasticValue = string | number | boolean | null;
-
-export interface ElasticRecords {
-  source: "sample" | "elastic";
-  columns: { key: string; label: string }[];
-  count: number;
-  count_is_lower_bound: boolean;
-  page: number;
-  page_size: number;
-  results: Record<string, ElasticValue>[];
-}
-
 export interface User {
   id: number;
   username: string;

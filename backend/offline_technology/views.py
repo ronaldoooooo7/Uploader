@@ -6,6 +6,7 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.views import AdministratorOnly
 from core.exceptions import ApiError
 from core.openapi import VALIDATION, error
 
@@ -30,6 +31,8 @@ class DuplicatePair(ApiError):
 
 
 class TechnologyPropertyView:
+    permission_classes = [AdministratorOnly]
+
     queryset = TechnologyProperty.objects.all()
     serializer_class = TechnologyPropertySerializer
 
@@ -87,6 +90,8 @@ class TechnologyPropertyDetailView(TechnologyPropertyView, generics.RetrieveUpda
 
 
 class TechnologySuggestionsView(APIView):
+    permission_classes = [AdministratorOnly]
+
     @extend_schema(tags=TAG, parameters=[SuggestionQuerySerializer], responses={200: SuggestionResultSerializer})
     def get(self, request):
         serializer = SuggestionQuerySerializer(data=request.query_params)
@@ -105,6 +110,8 @@ class TechnologySuggestionsView(APIView):
 
 
 class CsvImportView(APIView):
+    permission_classes = [AdministratorOnly]
+
     parser_classes = [MultiPartParser]
 
     @extend_schema(

@@ -120,7 +120,7 @@ The Uploader is a small part of a larger system whose other services are not bui
 
 | ID | Feature |
 |----|---------|
-| F-OT-1 | Signed-in users can create, list, edit, and delete shared website path pattern and technology pairs. The table uses the shared grid with separate case-insensitive substring filters, sorting, and pagination. Manual create and edit forms provide distinct autocomplete suggestions for both fields. |
+| F-OT-1 | Administrators can create, list, edit, and delete shared website path pattern and technology pairs. The table uses the shared grid with separate case-insensitive substring filters, sorting, and pagination. Manual create and edit forms provide distinct autocomplete suggestions for both fields. |
 | F-OT-2 | CSV import accepts UTF-8 records with `pattern,technology` and an optional third `sensitivity` column. Headers are optional. Limit is 10 MiB per file on the client and server. Values are trimmed and case-folded to lowercase for storage. The field limits are 512 characters for path patterns and 128 for technologies. An exact pattern-and-technology pair is unique. Imports bulk insert new pairs, count duplicates across the file and database, and roll back when a row is malformed. |
 | F-OT-3 | Sensitivity is Low, Medium or High. Existing records, manual creates without a level and CSV rows with missing or blank sensitivity default to Medium. The add and edit dialogs offer a sensitivity selector and the grid can display, filter and sort by level. The sidebar reads Offline technology. The import dialog places the outline Sample CSV button beside the primary Select CSV button. |
 
@@ -278,7 +278,7 @@ reader                         uploader                              reader stat
 | D50 | Keep React + Vite. Existing superusers remain administrators. Other existing users have regular access. Only new accounts require first-login password changes. The user-management feature branch starts from `develop`, created from `test`, and was approved for merge into `develop`. | owner clarification and approval, 2026-11-17 |
 | D51 | Add a read-only profile for all users and warn administrators about active uploads before account deletion (F-US-6/7). | owner request, 2026-11-17 |
 | D52 | Enable self-service email editing on the Profile page and use English for all replies. | owner requests, 2026-11-17 |
-| D53 | The offline technology catalog is shared by signed-in users. A normalized lowercase pair identifies a duplicate across manual writes and CSV imports. Existing case variants are merged by migration. Suggestions use case-insensitive prefix matching with up to 12 distinct results per field. CSV headers are optional, and the supplied sample includes one. | owner feature request, 2026-11-17 |
+| D53 | The offline technology catalog is shared. D61 supersedes the original signed-in-user access policy. A normalized lowercase pair identifies a duplicate across manual writes and CSV imports. Existing case variants are merged by migration. Suggestions use case-insensitive prefix matching with up to 12 distinct results per field. CSV headers are optional, and the supplied sample includes one. | owner feature request, 2026-11-17 |
 
 | D54 | Redesign the presentation using the supplied Downloads/index.html reference, keeping the current font and functionality. Implement through the shared React layout, Ant Design theme and responsive CSS. | owner request, 2026-11-21 |
 
@@ -286,6 +286,7 @@ reader                         uploader                              reader stat
 | D56 | Audit application-wide backend and frontend test coverage and add unit and integration regressions for unverified workflows, edge cases, and error recovery. Measure the suites against the same source sets before and after the expansion. | owner request, 2026-11-21 |
 | D57 | Apply the configured stale multipart expiry to the local object store. After a successful first-login or profile password change, clear the session and show “Password updated. Sign in again.” on the login page. | owner follow-up, 2026-11-21 |
 | D60 | Add three sensitivity levels and default missing imports to Medium. Retain two-column CSV support and preserve the existing level on duplicate pairs. Place the import buttons side by side in distinct styles and shorten the sidebar label. | owner request, 2026-11-22 |
+| D61 | Group workspace navigation in this order: Audit management, Data management, Administration. Remove the Elastic Data page. Restrict every Offline technology route and API to superusers. Port the five audit reference views to the native uploader design using synthetic sample data for local review. | owner, 2026-11-24 |
 
 ---
 
@@ -360,10 +361,10 @@ Full, always up to date: Swagger `/api/docs/`. Errors are always `{"code", "deta
 | POST | `/api/uploads/refresh-reader-status/` | JWT | Immediately refresh Reader progress for a visible reading file on page entry |
 | POST | `/api/uploads/{id}/parts/` · `progress/` · `resume/` · `complete/` | JWT | upload session |
 | GET | `/api/stats/` | JWT | summary cards |
-| GET / POST | `/api/offline-technology-properties/` | JWT | List and filter properties / create a pair |
-| GET / PUT / PATCH / DELETE | `/api/offline-technology-properties/{id}/` | JWT | Read, update, or remove a pair |
-| POST | `/api/offline-technology-properties/import/` | JWT | Import CSV and return total, inserted, and duplicate counts |
-| GET | `/api/offline-technology-properties/suggestions/` | JWT | Get up to 12 distinct prefix matches for `field` and `q` |
+| GET / POST | `/api/offline-technology-properties/` | Admin JWT | List and filter properties / create a pair |
+| GET / PUT / PATCH / DELETE | `/api/offline-technology-properties/{id}/` | Admin JWT | Read, update, or remove a pair |
+| POST | `/api/offline-technology-properties/import/` | Admin JWT | Import CSV and return total, inserted, and duplicate counts |
+| GET | `/api/offline-technology-properties/suggestions/` | Admin JWT | Get up to 12 distinct prefix matches for `field` and `q` |
 | GET | `/api/elastic/records/` | JWT | Elastic table (503 with reason) |
 | POST | `/api/reader/new_file/` | `X-API-Key` | reader queue (§4.1) |
 | GET | `/api/schema/`, `/api/docs/` | — | OpenAPI / Swagger |
@@ -382,6 +383,7 @@ image at build time (rebuild after changing).
 
 | Phase | Scope | Status |
 |-------|-------|--------|
+| 11 | Target, credential and audit management | Owner clarification (2026-11-24): System Overview, Target List, Credential Records and Audit Monitor belong in the uploader workspace, using its visual design. Target Profile opens from a domain link. The local preview uses the deterministic reference fixture. The authenticated PostgreSQL inventory and outcome endpoints are separate. |
 | 0 | Agent docs, git, `.env.example` | done 2026-11-07 |
 | 1 | Backend core, resumable upload, slot limit, space check, worker | done (run 2) |
 | 2 | Reader queue, status polling, requeue | done (run 2) |

@@ -4,6 +4,24 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-24 — Phase 11 — Audit management sample preview
+
+### Added
+
+- Organized the uploader workspace into Audit management, Data management and administrator-only Administration. Four audit destinations use React Router, the shared uploader header, typography and Ant Design controls. Selecting a domain opens its Target Profile. A workspace button expands the navigation on narrow screens.
+- Added native sample dashboards, chart-to-table drill-throughs, sortable tables with search, per-column and multi-rule filters, column selection, comment dialogs and screenshot previews. Chart and filter links preserve their query parameters on reload. Sample passwords are masked until revealed. Queue and comment actions are read-only.
+- Removed the Elastic Data page. The Offline technology catalog, suggestions and CSV import now require a superuser.
+- Added native sample enrichment and login-page editors, grouped technology and version details, quick profiles, inherited queue priorities, editable boolean queries and timed sample outcomes. Each sample password reveal records the signed-in user, time, target and login page in PostgreSQL.
+- PostgreSQL stores the separate target inventory and audit outcome models. The local migration and idempotent sample seed have run.
+
+### Tests
+
+- Chrome exercised all five views against the local frontend with a fixture session. Checks covered target and audit search, the valid-credential chart drill-through, target profiles and screenshot previews. The local API health check passed and the audit outcome endpoint required authentication.
+
+### Next
+
+- Owner browser review. The branch remains unmerged. The interactive preview uses the browser fixture, independently of the PostgreSQL read endpoints.
+
 ## 2026-11-22 — Phase 4 — Restore the Docker environment
 
 ### Fixed

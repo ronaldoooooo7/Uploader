@@ -479,3 +479,78 @@ a:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+.app-navigation .ant-menu-item-group-title {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 12px 12px 4px;
+  color: #475569;
+}
+.workspace-menu-toggle.ant-btn {
+  display: none;
+}
+nav[aria-label="Target breadcrumb"] {
+  margin: 0 0 12px;
+}
+@media (max-width: 900px) {
+  .workspace-menu-toggle.ant-btn {
+    display: inline-flex;
+    margin-inline-start: auto;
+  }
+  .app-sidebar .nav-label,
+  .app-sidebar:not(.menu-open) .app-navigation {
+    display: none;
+  }
+  .app-navigation .ant-menu-item-group-list {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+.audit-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 5px;
+}
+.sample-trend-chart {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+.sample-trend-chart a:focus-visible circle,
+.sample-trend-chart a:focus-visible rect,
+.sample-donut a:focus-visible circle {
+  stroke: #0f172a;
+  stroke-width: 3;
+}
+.sample-donut {
+  display: block;
+  width: 116px;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.audit-queue-child {
+  padding: 6px 0 6px 18px;
+  overflow-wrap: anywhere;
+}
+.audit-trend-axis {
+  display: flex;
+  justify-content: space-between;
+  color: #475569;
+  font-size: 12px;
+}
+.audit-chart-link {
+  display: block;
+  margin: 6px 0;
+  text-transform: capitalize;
+}
+
+.audit-stages {
+  max-width: 100%;
+  overflow-x: auto;
+  text-transform: capitalize;
+}
+.app-navigation > .ant-collapse {
+  margin: 12px 4px;
+}

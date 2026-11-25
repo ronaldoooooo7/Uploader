@@ -1,11 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api-client";
 import { authTokens } from "@/lib/auth-tokens";
 import { AppProvider } from "./provider";
 
-it("boots the real router at a deep link and navigates from an unknown path to the history and catalog", async () => {
+it("navigates from upload history to the four audit pages as a regular user", async () => {
   window.history.replaceState(null, "", "/missing-page");
   authTokens.set("access", "refresh");
   const get = vi.spyOn(api, "get").mockImplementation(async (url) => {
@@ -14,15 +14,6 @@ it("boots the real router at a deep link and navigates from an unknown path to t
         return { data: { id: 2, username: "alex", is_superuser: false, force_password_change: false } };
       case "/stats/":
         throw new Error("Statistics temporarily unavailable");
-      case "/elastic/records/":
-        return {
-          data: {
-            source: "sample",
-            columns: [{ key: "event", label: "Event" }],
-            count: 1,
-            results: [{ event: "Fixture event" }],
-          },
-        };
       case "/uploads/":
       case "/offline-technology-properties/":
         return { data: { count: 0, results: [] } };
@@ -37,18 +28,37 @@ it("boots the real router at a deep link and navigates from an unknown path to t
     fireEvent.click(await screen.findByRole("link", { name: "Go to Upload History" }));
     expect(await screen.findByText("Nothing is being read")).toBeInTheDocument();
     const nav = within(screen.getByRole("navigation", { name: "Main" }));
-    fireEvent.click(nav.getByText("Elastic Data"));
-    expect(await screen.findByText("Fixture event")).toBeInTheDocument();
-    fireEvent.click(nav.getByText("Offline technology", { exact: true }));
-    expect(await screen.findByRole("button", { name: /Add property/ })).toBeInTheDocument();
-    await waitFor(() => expect(window.location.pathname).toBe("/offline-technology-property"));
+    expect(nav.queryByText("Elastic Data")).not.toBeInTheDocument();
+    expect(nav.queryByText("Offline technology")).not.toBeInTheDocument();
     expect(post).toHaveBeenCalledWith("/uploads/refresh-reader-status/");
+    expect(nav.getByText("Data management")).toBeInTheDocument();
+    expect(nav.getByText("Audit management")).toBeInTheDocument();
+    expect(nav.queryByText("Administration")).not.toBeInTheDocument();
+    fireEvent.click(nav.getByText("System Overview"));
+    const drill = await screen.findByText("Valid credentials", { selector: "a" }, { timeout: 8000 });
+    fireEvent.click(drill);
+    expect(
+      await screen.findByText("Credential Records", { selector: "h1" }, { timeout: 8000 }),
+    ).toBeInTheDocument();
+    expect(new URLSearchParams(window.location.search).get("status")).toBe("valid");
+    fireEvent.click(nav.getByText("Target List"));
+    await screen.findByText("Target inventory", {}, { timeout: 8000 });
+    fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "shopnova" } });
+    fireEvent.click((await screen.findAllByRole("link", { name: "shopnova.com" }))[0]);
+    expect(
+      await screen.findByRole("heading", { name: "Target Profile", level: 1 }, { timeout: 8000 }),
+    ).toBeInTheDocument();
+    fireEvent.click(nav.getByText("Audit Monitor"));
+    expect(
+      await screen.findByRole("heading", { name: "Audit Monitor", level: 1 }, { timeout: 8000 }),
+    ).toBeInTheDocument();
+    expect(document.querySelector("iframe")).toBeNull();
   } finally {
     get.mockRestore();
     post.mockRestore();
     window.history.replaceState(null, "", "/");
   }
-}, 15_000);
+}, 45_000);
 
 it("lets the user retry a component render failure", async () => {
   let fail = true;

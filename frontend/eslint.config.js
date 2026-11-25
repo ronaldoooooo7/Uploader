@@ -7,7 +7,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 // Feature folders; each may import only from itself and from shared code (bulletproof-react).
-const FEATURES = ["auth", "uploads", "dashboard", "elastic"];
+const FEATURES = ["auth", "uploads", "dashboard", "audit"];
 
 export default tseslint.config(
   { ignores: ["dist", "node_modules", "coverage"] },
