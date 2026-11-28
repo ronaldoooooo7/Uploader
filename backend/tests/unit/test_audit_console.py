@@ -58,7 +58,7 @@ def test_console_seed_and_sample_pages(api, auth_api):
     assert all(row["discoveredAt"] >= event_date for row in bounded["results"])
 
 
-def test_elastic_connector_reads_only_metadata(auth_api, settings):
+def test_elastic_connector_reads_credentials_and_metadata(auth_api, settings):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -68,7 +68,7 @@ def test_elastic_connector_reads_only_metadata(auth_api, settings):
                 "_id": "doc", "_source": {"domain": "example.test", "status": "valid",
                     "url": "https://user:secret@example.test/path?token=secret",
                     "created_at": "2026-11-21T00:00:00Z",
-                    "password": "must-not-return", "username": "must-not-return"},
+                    "password": "s3cret", "username": "alice"},
             }]}}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -90,12 +90,12 @@ def test_elastic_connector_reads_only_metadata(auth_api, settings):
     assert response.status_code == 200
     [(path, payload)] = requests
     assert path == "/audit-metadata/_search"
-    assert {"password", "username"}.isdisjoint(payload["_source"])
+    assert {"password", "username"}.issubset(payload["_source"])
     status_query = payload["query"]["bool"]["filter"][0]["bool"]
     assert {"terms": {"status": ["valid", "invalid"]}} in status_query["should"]
     assert {"terms": {"status.keyword": ["valid", "invalid"]}} in status_query["should"]
     [row] = response.data["results"]
-    assert {"password", "username"}.isdisjoint(row)
+    assert row["username"] == "alice" and row["password"] == "s3cret"
     assert row["url"] == "https://example.test/path"
     assert row["discoveredAt"] == "2026-11-21T00:00:00Z"
     assert auth_api.get("/api/audit/console/").data["records"] == []

@@ -47,6 +47,8 @@ def fixed_upload_settings(settings):
     settings.UPLOADS = dict(UNIT_UPLOADS)
     settings.READER = dict(UNIT_READER)
     settings.ELASTIC = dict(UNIT_ELASTIC)
+    settings.CREDENTIAL_DATA_SOURCE = "sample"
+    settings.CREDENTIAL_ELASTIC_INDEX = ""
     settings.STATS_STORAGE_CACHE_SECONDS = 0
     cache.clear()
 

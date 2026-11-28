@@ -305,9 +305,15 @@ export function TargetList() {
     </>
   );
 }
-export function SamplePassword({ record }: { record: SampleRecord }) {
+export function SamplePassword({
+  record,
+  label = "Sample password",
+}: {
+  record: SampleRecord;
+  label?: string;
+}) {
   if (!record.password) return <span aria-label="Password unavailable">&mdash;</span>;
-  return <CopyValue label="Sample password" value={record.password} />;
+  return <CopyValue label={label} value={record.password} />;
 }
 
 export function RecordList() {
@@ -343,7 +349,8 @@ export function RecordList() {
             URL: "url",
             Sensitivity: "sensitivity",
             "Audit status": "status",
-            ...(source === "sample" ? { Username: "username", Password: "password" } : {}),
+            Username: "username",
+            Password: "password",
           },
         }}
         pageSize={20}
@@ -496,7 +503,13 @@ export function RecordList() {
           {
             title: "Password",
             value: () => "",
-            render: (r) => <SamplePassword key={r.id} record={r} />,
+            render: (r) => (
+              <SamplePassword
+                key={r.id}
+                record={r}
+                label={source === "elastic" ? "Password" : "Sample password"}
+              />
+            ),
             width: 210,
           },
           { title: "Audit status", value: (r) => r.status ?? "", render: (r) => <Status value={r.status} /> },

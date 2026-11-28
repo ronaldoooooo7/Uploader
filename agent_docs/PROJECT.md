@@ -130,7 +130,7 @@ The Uploader is a small part of a larger system whose other services are not bui
 |----|---------|
 | F-AUD-1 | System Overview, Target List, Credential Records and Audit Monitor appear in the shared Uploader workspace. Target Profile opens from a domain link. The UI acceptance list is `feature-inventory.md` §7, subject to D62 and the data precedence in `UI-SPEC-final.md`. |
 | F-AUD-2 | Targets, subdomains, technologies, jobs, screenshots, comments, and synthetic sample records are read from PostgreSQL through JWT-protected DRF endpoints. `seed_audit_sample` loads reference-derived examples. Audit queue, comments, and inventory edits are read-only with guarded `501 not_implemented` handlers. |
-| F-AUD-3 | Only synthetic sample passwords appear and can be copied. `CREDENTIAL_DATA_SOURCE=elastic` selects the read-only metadata connector using the existing Elastic transport settings and an optional `CREDENTIAL_ELASTIC_INDEX`. Live responses contain neither usernames nor passwords. |
+| F-AUD-3 | `CREDENTIAL_DATA_SOURCE=elastic` selects the read-only connector using the existing Elastic transport settings and an optional `CREDENTIAL_ELASTIC_INDEX`. Live responses include **username and password (plaintext)** for signed-in operators, plus metadata; the UI shows both in the Credential Records table (owner decision 2026-11-28, superseding the metadata-only rule). Credentials embedded in URLs are still stripped (`public_url`). `q` also searches username; `ordering` accepts `username` and `password`. Sample mode keeps its synthetic passwords. |
 | F-AUD-4 | The reference views include period and scope filtering, technology chips with version drill-through, per-login-page audit counters and screenshots, target enrichment drafts, and a URL-keyed queue checklist with priority inheritance. Paginated audit tables show API counts and elapsed time. Reference interactions run within D62 and D63. |
 
 ---
@@ -296,7 +296,7 @@ reader                         uploader                              reader stat
 | D57 | Apply the configured stale multipart expiry to the local object store. After a successful first-login or profile password change, clear the session and show “Password updated. Sign in again.” on the login page. | owner follow-up, 2026-11-21 |
 | D60 | Add three sensitivity levels and default missing imports to Medium. Retain two-column CSV support and preserve the existing level on duplicate pairs. Place the import buttons side by side in distinct styles and shorten the sidebar label. | owner request, 2026-11-22 |
 | D61 | Group workspace navigation in this order: Audit management, Data management, Administration. Remove the Elastic Data page. Restrict every Offline technology route and API to superusers. Port the five audit reference views to the native uploader design using synthetic sample data for local review. | owner, 2026-11-24 |
-| D62 | Keep the Uploader shell, account controls and D61 group order. Display plaintext and copy controls only for synthetic sample passwords. The live Elastic connector may expose metadata only. Phase 2 starts after approval of the gap audit. | owner Phase 2 confirmation, 2026-11-25 |
+| D62 | Keep the Uploader shell, account controls and D61 group order. Phase 2 starts after approval of the gap audit. **Changed 2026-11-28:** the owner asked for username and password in the Credential Records table, so the live Elastic connector returns both (plaintext) to signed-in operators; the earlier metadata-only restriction is removed. | owner Phase 2 confirmation 2026-11-25; owner request 2026-11-28 |
 | D63 | Show Resume and Edit in every Upload History row. Disable unavailable actions and explain the reason on hover and keyboard focus. Tables use the available workspace width and scroll within the table at narrow widths. Audit text filters stay in draft until Apply or Enter. | owner UI feedback, 2026-11-27 |
 | D64 | Keep Target List header labels, sort and filter controls, and row previews inside their own columns. Long preview text truncates visually while the full list remains available in its dialog. | owner UI feedback, 2026-11-28 |
 
@@ -395,7 +395,7 @@ image at build time (rebuild after changing).
 
 | Phase | Scope | Status |
 |-------|-------|--------|
-| 11 | Target, credential and audit management | Phase 2 UI checklist re-walked and exercised against Chromium and local Django. Target and sample credential advanced filters, job filters and pagination run server-side. Live Elastic remains metadata only. The checklist tracks outstanding production data and environment verification. |
+| 11 | Target, credential and audit management | Phase 2 UI checklist re-walked and exercised against Chromium and local Django. Target and sample credential advanced filters, job filters and pagination run server-side. Live Elastic now returns username and password as well as metadata (2026-11-28). The checklist tracks outstanding production data and environment verification. |
 | 0 | Agent docs, git, `.env.example` | done 2026-11-07 |
 | 1 | Backend core, resumable upload, slot limit, space check, worker | done (run 2) |
 | 2 | Reader queue, status polling, requeue | done (run 2) |

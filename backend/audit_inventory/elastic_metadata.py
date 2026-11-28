@@ -8,10 +8,12 @@ from django.conf import settings
 
 from elastic.client import MAX_RESULT_WINDOW, ElasticError, ElasticNotConfigured, index_path, request
 
-FIELDS = ("domain", "url", "subdomain", "sensitivity", "status", "created_at", "validated_at")
+FIELDS = ("domain", "url", "subdomain", "username", "password", "sensitivity", "status", "created_at", "validated_at")
 ORDERING = {
     "target": ("domain.keyword", "keyword"),
     "url": ("url.keyword", "keyword"),
+    "username": ("username.keyword", "keyword"),
+    "password": ("password.keyword", "keyword"),
     "sensitivity": ("sensitivity.keyword", "keyword"),
     "status": ("status.keyword", "keyword"),
     "discoveredAt": ("created_at", "date"),
@@ -66,7 +68,7 @@ def read_metadata(page, size, filters, ordering):
     if filters.get("domainContains"):
         clauses.append(domain_contains(filters["domainContains"]))
     if filters.get("q"):
-        clauses.append({"multi_match": {"query": filters["q"], "fields": ["domain", "url", "subdomain"]}})
+        clauses.append({"multi_match": {"query": filters["q"], "fields": ["domain", "url", "subdomain", "username"]}})
     bounds = {operator: filters[key].isoformat() for key, operator in (("start", "gte"), ("end", "lt"))
               if key in filters}
     if bounds:
@@ -100,6 +102,11 @@ def read_metadata(page, size, filters, ordering):
             metadata["target"] = source["domain"]
             if not isinstance(metadata["target"], str):
                 raise TypeError("Invalid target")
+            # Live credentials are returned to signed-in operators (owner decision 2026-11-28).
+            metadata.update(
+                username=source.get("username") if isinstance(source.get("username"), str) else "",
+                password=source.get("password") if isinstance(source.get("password"), str) else "",
+            )
             metadata.update(id=sha256(str(hit["_id"]).encode()).hexdigest(), url=public_url(source.get("url")))
             rows.append(metadata)
         return min(int(count), MAX_RESULT_WINDOW), rows if limit else []

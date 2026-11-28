@@ -4,6 +4,38 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-28 — Phase 11 — Live Elastic username and password in Credential Records
+
+Owner: "add username and password" — changes the metadata-only rule (R3 conflict check approved).
+
+### Changed
+
+- `audit_inventory/elastic_metadata.py`: `FIELDS` now includes `username` and `password`; rows map
+  both from the document (empty string when absent). Added `username`/`password` sort keys and
+  included `username` in the `q` multi-match. Credentials embedded in URLs are still stripped by
+  `public_url`.
+- `audit-tables.tsx`: Username and Password columns are now sortable in live mode; the Password
+  copy control is labelled "Password" for live rows and "Sample password" for fixtures.
+- `test_audit_console.py`: the live-connector test now asserts username/password are requested and
+  returned (renamed accordingly), while the URL is still sanitized.
+- `PROJECT.md`: F-AUD-3, D62 and the phase table updated.
+
+### Tests
+
+- Backend full unit suite: **292/292 passed** on native PostgreSQL; the audit-console suite passed
+  after pinning `CREDENTIAL_DATA_SOURCE` / `CREDENTIAL_ELASTIC_INDEX` in the unit fixture (tests
+  must not depend on the root `.env`).
+- Frontend `npm run check`: typecheck, ESLint, Prettier and **93/93 Vitest** passed, including a new
+  regression that renders a live Elastic row and asserts username/password plus the copy control.
+- Live verification from this machine is blocked: `http://192.168.163.2/es` still returns an APISIX
+  503 HTML page here, and `:9200` rejects the configured credentials. The owner reports the Elastic
+  problem is solved on their side.
+
+### Next
+
+- Owner: restart the backend after the ES fix, then confirm the two columns populate. If this
+  machine also needs live verification, provide the working URL/credentials or restore `/es` here.
+
 ## 2026-11-28 — Phase 11 — Reference console interactions
 
 ### Changed
