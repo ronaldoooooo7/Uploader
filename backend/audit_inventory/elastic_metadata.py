@@ -1,0 +1,198 @@
+"""Read audit metadata from Elasticsearch without requesting credential values."""
+
+from datetime import timedelta
+from hashlib import sha256
+from urllib.parse import urlsplit, urlunsplit
+
+from django.conf import settings
+
+from elastic.client import MAX_RESULT_WINDOW, ElasticError, ElasticNotConfigured, index_path, request
+
+FIELDS = ("domain", "url", "subdomain", "sensitivity", "status", "created_at", "validated_at")
+ORDERING = {
+    "target": ("domain.keyword", "keyword"),
+    "url": ("url.keyword", "keyword"),
+    "sensitivity": ("sensitivity.keyword", "keyword"),
+    "status": ("status.keyword", "keyword"),
+    "discoveredAt": ("created_at", "date"),
+    "validatedAt": ("validated_at", "date"),
+}
+
+
+def metadata_search(body):
+    index = settings.CREDENTIAL_ELASTIC_INDEX or settings.ELASTIC["INDEX"]
+    if not index or any(c in index for c in "*, "):
+        raise ElasticNotConfigured("Set CREDENTIAL_ELASTIC_INDEX to a single index or alias.")
+    payload = request(settings.ELASTIC, "POST", index_path(index) + "/_search", body)
+    if (not isinstance(payload, dict) or payload.get("timed_out")
+            or (payload.get("_shards") or {}).get("failed")):
+        raise ElasticError("Elasticsearch could not complete the metadata query.")
+    return payload
+
+
+def terms(field, values):
+    return {"bool": {"should": [{"terms": {name: values}} for name in (field, field + ".keyword")],
+                     "minimum_should_match": 1}}
+
+
+def public_url(value):
+    if not isinstance(value, str):
+        return ""
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return ""
+        host = parsed.netloc.rsplit("@", 1)[-1]
+        return urlunsplit((parsed.scheme, host, parsed.path, "", ""))
+    except ValueError:
+        return ""
+
+
+def read_metadata(page, size, filters, ordering):
+    offset = (page - 1) * size
+    limit = max(0, min(size, MAX_RESULT_WINDOW - offset))
+    clauses = [
+        {"bool": {"should": [{"term": {field: value}}, {"term": {f"{field}.keyword": value}}],
+                  "minimum_should_match": 1}}
+        for field, value in filters.items()
+        if field in {"domain", "subdomain", "url", "sensitivity"} and value
+    ]
+    status = filters.get("status")
+    if status in {"valid", "invalid", "untried", "unchecked", "checked"}:
+        values = ["valid", "invalid"] if status == "checked" else ["untried" if status == "unchecked" else status]
+        clauses.append(terms("status", values))
+    elif status == "unknown":
+        clauses.append({"bool": {"must_not": [terms("status", ["valid", "invalid", "untried"])]}})
+    if filters.get("domainContains"):
+        clauses.append(domain_contains(filters["domainContains"]))
+    if filters.get("q"):
+        clauses.append({"multi_match": {"query": filters["q"], "fields": ["domain", "url", "subdomain"]}})
+    bounds = {operator: filters[key].isoformat() for key, operator in (("start", "gte"), ("end", "lt"))
+              if key in filters}
+    if bounds:
+        field = "validated_at" if filters["dateField"] == "validated" else "created_at"
+        clauses.append({"range": {field: bounds}})
+    field, field_type = ORDERING.get(ordering.lstrip("-"), ORDERING["discoveredAt"])
+    direction = "desc" if ordering.startswith("-") else "asc"
+    body = {
+        "_source": list(FIELDS),
+        "from": offset if limit else 0,
+        "size": limit,
+        "track_total_hits": MAX_RESULT_WINDOW,
+        "query": {"bool": {"filter": clauses}},
+        "sort": [{field: {"order": direction, "unmapped_type": field_type, "missing": "_last"}},
+                 {"record_hash.keyword": {"order": "asc", "unmapped_type": "keyword"}}],
+    }
+    payload = metadata_search(body)
+    try:
+        hits = payload["hits"]
+        total = hits["total"]
+        count = total["value"] if isinstance(total, dict) else total
+        rows = []
+        for hit in hits["hits"]:
+            source = hit["_source"]
+            metadata = {}
+            for output, field in (("subdomain", "subdomain"), ("sensitivity", "sensitivity"),
+                                  ("status", "status"), ("discoveredAt", "created_at"),
+                                  ("validatedAt", "validated_at")):
+                value = source.get(field)
+                metadata[output] = value if isinstance(value, str) else None
+            metadata["target"] = source["domain"]
+            if not isinstance(metadata["target"], str):
+                raise TypeError("Invalid target")
+            metadata.update(id=sha256(str(hit["_id"]).encode()).hexdigest(), url=public_url(source.get("url")))
+            rows.append(metadata)
+        return min(int(count), MAX_RESULT_WINDOW), rows if limit else []
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ElasticError("Unexpected audit metadata response from Elasticsearch.") from exc
+
+
+def domain_contains(value):
+    escaped = "".join("\\" + char if char in "*?\\" else char for char in value.lower())
+    return {"wildcard": {"domain.keyword": {"value": "*" + escaped + "*", "case_insensitive": True}}}
+
+
+def date_range(field, start, end):
+    return {"range": {field: {"gte": start.isoformat(), "lt": end.isoformat()}}}
+
+
+def metadata_summary(target, sensitivity, start, end, edges):
+    valid = terms("status", ["valid"])
+    checked = terms("status", ["valid", "invalid"])
+    status_filters = {status: terms("status", [status]) for status in ("valid", "invalid", "untried")}
+    filters = []
+    if target:
+        filters.append(domain_contains(target))
+    if sensitivity:
+        filters.append(terms("sensitivity", [sensitivity]))
+    previous = start - (end - start)
+    period_filters = {}
+    for name, left, right in (("current", start, end), ("previous", previous, start)):
+        period_filters[name] = date_range("created_at", left, right)
+        period_filters["valid_" + name] = {"bool": {"filter": [valid, date_range("validated_at", left, right)]}}
+    if end - start > timedelta(days=90):
+        raise ValueError("Invalid summary window.")
+
+    def ranks(sort):
+        return {"terms": {"field": "domain.keyword", "size": 10, "order": sort}, "aggs": {
+            "valid": {"filter": valid}, "checked": {"filter": checked},
+        }}
+
+    payload = metadata_search({
+        "size": 0, "_source": False, "track_total_hits": True, "timeout": "3s",
+        "query": {"bool": {"filter": filters}},
+        "aggs": {
+            "statuses": {"filters": {"filters": status_filters}},
+            "periods": {"filters": {"filters": period_filters}},
+            "timeline": {"filters": {"filters": {
+                str(i): date_range("validated_at", left, right)
+                for i, (left, right) in enumerate(zip(edges, edges[1:]))
+            }}, "aggs": {"valid": {"filter": valid}}},
+            "top_records": ranks({"_count": "desc"}),
+            "top_valid": ranks({"valid": "desc"}),
+        },
+    })
+    try:
+        total = int(payload["hits"]["total"]["value"])
+        aggs = payload["aggregations"]
+        statuses = {name: int(aggs["statuses"]["buckets"][name]["doc_count"]) for name in status_filters}
+        periods = {name: int(aggs["periods"]["buckets"][name]["doc_count"]) for name in period_filters}
+        timeline = aggs["timeline"]["buckets"]
+        trends = [
+            {"processed": int(timeline[str(i)]["doc_count"]), "valid": int(timeline[str(i)]["valid"]["doc_count"])}
+            for i in range(len(edges) - 1)
+        ]
+        ranking = {}
+        for name in ("top_records", "top_valid"):
+            ranking[name] = [
+                {"domain": str(row["key"]), "records": int(row["doc_count"]),
+                 "valid": int(row["valid"]["doc_count"]), "checked": int(row["checked"]["doc_count"])}
+                for row in aggs[name]["buckets"]
+            ]
+        return {"total": total, **statuses, "unknown": max(0, total - sum(statuses.values())),
+                "periods": periods, "timeline": trends, **ranking}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ElasticError("Unexpected audit aggregate response from Elasticsearch.") from exc
+
+
+def record_counts(domains):
+    if not domains:
+        return {}
+    payload = metadata_search({
+        "size": 0, "_source": False, "track_total_hits": False, "timeout": "3s",
+        "aggs": {"targets": {"filters": {"filters": {domain: terms("domain", [domain]) for domain in domains}}}},
+    })
+    try:
+        buckets = payload["aggregations"]["targets"]["buckets"]
+        return {domain: int(buckets[domain]["doc_count"]) for domain in domains}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ElasticError("Unexpected target count response from Elasticsearch.") from exc
+
+
+def total_records():
+    payload = metadata_search({"size": 0, "_source": False, "track_total_hits": True, "timeout": "3s"})
+    try:
+        total = payload["hits"]["total"]
+        return int(total["value"] if isinstance(total, dict) else total)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ElasticError("Unexpected metadata count from Elasticsearch.") from exc

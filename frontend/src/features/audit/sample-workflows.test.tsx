@@ -1,11 +1,9 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import { api } from "@/lib/api-client";
+import { screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 import { renderWithProviders } from "@/testing/test-utils";
-import { inventory } from "./inventory";
 import { queryLanguage } from "./query-language";
-import { advanceSample } from "./use-audit-sample";
 import { SamplePassword } from "./audit-tables";
+import { withServerSearch } from "./server-search";
 
 describe("reference filters and sample outcomes", () => {
   const columns = {
@@ -28,37 +26,51 @@ describe("reference filters and sample outcomes", () => {
     expect(queryLanguage.parseManualQuery("name !", columns).ok).toBe(false);
     expect(queryLanguage.parseManualQuery("unknown = 1", columns).ok).toBe(false);
   });
-  it("advances only seeded sample outcomes and preserves the source fixture", () => {
-    const before = inventory.records.map((r) => r.status);
-    const after = advanceSample(inventory);
-    expect(after.records.filter((r) => r.status === "untried").length).toBeLessThan(
-      before.filter((s) => s === "untried").length,
+  it("displays only supplied synthetic sample values and has no reveal action", () => {
+    const metadata = {
+      id: "sample",
+      target: "sample.example",
+      subdomain: null,
+      url: "",
+      sensitivity: null,
+      status: null,
+      discoveredAt: null,
+      validatedAt: null,
+    };
+    renderWithProviders(
+      <>
+        <SamplePassword record={{ ...metadata, password: "sample-REC-1" }} />
+        <SamplePassword record={metadata} />
+      </>,
     );
-    expect(inventory.records.map((r) => r.status)).toEqual(before);
-    expect(after.records.map((r) => r.id)).toEqual(inventory.records.map((r) => r.id));
+    expect(screen.getByText("sample-REC-1")).toBeVisible();
+    expect(screen.getByLabelText("Password unavailable")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reveal" })).toBeNull();
   });
-  it("waits for a successful audit entry before displaying a fixture password", async () => {
-    const record = inventory.records[0];
-    const post = vi
-      .spyOn(api, "post")
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({ data: {} });
-    try {
-      renderWithProviders(<SamplePassword record={record} />);
-      fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
-      expect(await screen.findByText("Could not record the reveal. Try again.")).toBeVisible();
-      expect(screen.queryByText(record.password)).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
-      expect(await screen.findByText(record.password)).toBeVisible();
-      expect(post).toHaveBeenCalledWith("/audit/sample/reveals/", {
-        sample_id: record.id,
-        target: record.target,
-        login_page: record.url,
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Hide" }));
-      await waitFor(() => expect(screen.queryByText(record.password)).toBeNull());
-    } finally {
-      post.mockRestore();
-    }
+  it("sends applied Boolean filters and compound column filters to the paginated API", () => {
+    const filters = new URLSearchParams({
+      query: 'NOT (domain contains "test" OR record_count < 2)',
+      "column.Sensitivity": "high, med>=2",
+      "column.Login pages": "^https://",
+      page: "2",
+    });
+    const request = withServerSearch(filters, "targets");
+    expect(request.get("page")).toBe("2");
+    expect(request.has("query")).toBe(false);
+    expect(request.has("column.Sensitivity")).toBe(false);
+    const expression = JSON.parse(request.get("advanced")!);
+    expect(expression).toMatchObject({
+      type: "AND",
+      left: {
+        type: "AND",
+        left: {
+          type: "AND",
+          left: { type: "NOT", expr: { type: "OR" } },
+          right: { column: "sensitivity_high", operator: "gt", value: "0" },
+        },
+        right: { column: "sensitivity_medium", operator: "gte", value: "2" },
+      },
+      right: { column: "login_pages", operator: "regex", value: "^https://" },
+    });
   });
 });

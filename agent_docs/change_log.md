@@ -4,6 +4,97 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-28 — Phase 11 — Reference console interactions
+
+### Changed
+
+- Added reference page descriptions, reporting controls, dated drill-throughs, technology chips and version details, global badges, category counts, and measured server timing in paginated audit tables.
+- Completed profile identity, country and enrichment fields, grouped technology expansion and drafts, independent login-page checklist selection, priority inheritance, and comment previews. Queue and edit requests continue to return the approved guarded responses.
+- Applied status tones and responsive table and dialog layout inside the Uploader workspace. Synthetic passwords remain the only copyable password values.
+
+### Tests
+
+- The full frontend check passed with 92 tests. The production frontend build succeeded.
+- Native PostgreSQL passed 292 backend tests, and the integration run passed 24 applicable checks with 15 environment-dependent skips. Compose configuration validated without a local Docker daemon.
+- Chrome exercised Overview date buckets, version and category drill-throughs, server timing, group counts, the technology editor, queue priority inheritance, independent selection of two URLs on one hostname, and all five routes at 320 and 390 px.
+
+### Next
+
+- Production Elasticsearch, audit screenshots and full Compose startup remain environment-dependent checks. See [the Phase 2 checklist review](audit-phase-2-review.md).
+
+## 2026-11-28 — Phase 11 — Target List column separation
+
+### Fixed
+
+- Responsive table headings wrap within their columns. Sort and filter controls keep their own space.
+- Target List constrains Subdomains, Login pages and Technologies previews to their cells, preserves any count badge, and keeps the full detail dialogs available.
+
+### Tests
+
+- Chrome verified column bounds and all three preview dialogs at viewport widths from 390 to 1900 px. The Upload History and audit filter smoke checks also passed.
+
+### Next
+
+- Continue the remaining Phase 2 reference parity checks. The working tree remains uncommitted.
+
+## 2026-11-27 — Phase 11 — Actions, table sizing, and filter submission
+
+### Fixed
+
+- Upload History shows a named Actions column with Resume and Edit on every row. Disabled controls explain why the action is unavailable on hover or keyboard focus.
+- Shared tables use proportional column widths and fill the workspace. Narrow layouts scroll inside the table.
+- Audit search, inline column filters, enrichment text fields, and login URL patterns submit on Apply or Enter. Overview target search uses the same explicit submission behavior. Upload History also offers Apply inside its advanced panel.
+
+### Decisions
+
+- D63 records the owner feedback on actions, table sizing, and explicit filter submission.
+
+### Tests
+
+- The production frontend build and all 92 frontend tests passed. Chrome verified disabled actions, hover help, fluid table resizing at 1420 and 1900 px, contained table scrolling at 390 px, and a single filter request on either Enter or Apply.
+
+### Next
+
+- Continue the remaining Phase 2 reference parity checks. The working tree remains uncommitted.
+
+## 2026-11-25 — Phase 11 — Audit console API and reference behavior
+
+### Added and changed
+
+- Replaced browser-owned inventory with authenticated Django reads and a deterministic PostgreSQL seed for targets, subdomains, technologies, jobs, screenshots, comments and synthetic records. Basic lists use server paging and ordering. The worker can optionally advance sample jobs.
+- Added a read-only Elasticsearch metadata connector with a fixed field projection. Sample password cells now show synthetic plaintext and support copy with fallback. Retired the reveal endpoint and preserved historical database rows.
+- Added API-backed profile and record previews, chart legends and drill-throughs, audit statistics, screenshot thumbnails, sidebar badges, inline edit drafts, and guarded inventory edits. Queue, comment and inventory writes remain read-only.
+
+### Decisions
+
+- D62 retains the shared Uploader shell and sidebar order. Plaintext and copying apply only to synthetic sample passwords. Live Elastic responses contain metadata only.
+
+### Tests
+
+- Native PostgreSQL passed the 290-test backend unit suite. An additional focused run passed 18 audit API, worker, privilege, mock Elastic HTTP and schema cases after the final connector mapping change.
+- Native integration passed 24 applicable checks. Fifteen cases that require Elasticsearch or nginx were skipped. Compose configuration validated, but the Docker engine pipe is unavailable on this host.
+- The final frontend check passed typechecking, ESLint, Prettier and all 90 Vitest tests.
+- The production frontend build succeeded. Chrome exercised all five views against the running Django API, including synthetic clipboard, a protected 501 edit, screenshots, validation-period drill-through counts, legacy hash links, and layouts at 390 and 320 px.
+
+### Next
+
+- Continue the remaining reference and server-side filtering gaps documented in [the Phase 2 checklist review](audit-phase-2-review.md). The branch is uncommitted and unpushed.
+
+## 2026-11-25 — Phase 11 — Connector review and narrow-screen verification
+
+### Fixed
+
+- Kept horizontal scrolling inside the Target rankings table so the overview fits a 320 px screen.
+
+### Tests
+
+- The backend passed 284 tests against native PostgreSQL. The frontend passed type, lint and formatting checks and 91 tests. The final production build succeeded.
+- Chrome fixture sessions verified the sidebar order and admin-only access, all five audit views, chart and profile drill-throughs, screenshot previews, query filters, sample edits and the four sidebar destinations at 390 and 320 px.
+
+### Next
+
+- The synthetic-data preview is running for owner review. The Elasticsearch connector branch is unmerged because its endpoint returns plaintext credentials.
+
 ## 2026-11-24 — Phase 11 — Audit management sample preview
 
 ### Added

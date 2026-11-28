@@ -1,37 +1,62 @@
-import { Tag } from "antd";
-import type { ReactNode } from "react";
+import { Alert, Button, Spin, Tag, Typography } from "antd";
+import { useEffect, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { paths } from "@/config/paths";
 import { AuditOverview } from "@/features/audit/audit-overview";
 import { JobList, RecordList, TargetList, TargetProfile } from "@/features/audit/audit-tables";
+import { useAuditSample } from "@/features/audit/use-audit-sample";
 
-export { AuditOverview as OverviewRoute };
-function SampleView({ children }: { children: ReactNode }) {
+function SampleView({ children, subtitle }: { children: ReactNode; subtitle?: string }) {
+  const { data, isPending, isError, refresh } = useAuditSample();
+  useEffect(() => {
+    const previous = document.title;
+    document.title = "Target, Credential & Audit Management Console";
+    return () => {
+      document.title = previous;
+    };
+  }, []);
+  if (isPending) return <Spin aria-label="Loading audit data" />;
+  if (isError)
+    return (
+      <Alert
+        type="error"
+        title="Could not load audit data"
+        action={<Button onClick={refresh}>Retry</Button>}
+      />
+    );
   return (
     <section>
-      <Tag style={{ marginBottom: 12 }}>Sample data</Tag>
+      {subtitle && <Typography.Paragraph type="secondary">{subtitle}</Typography.Paragraph>}
+      <Tag style={{ marginBottom: 12 }}>{data.source === "sample" ? "Sample data" : "Elastic metadata"}</Tag>
       {children}
     </section>
   );
 }
+export function OverviewRoute() {
+  return (
+    <SampleView subtitle="Live operational monitoring across targets, credentials, and audits. Select any metric, chart, or row to drill through.">
+      <AuditOverview />
+    </SampleView>
+  );
+}
 export function TargetsRoute() {
   return (
-    <SampleView>
+    <SampleView subtitle="Search, filter, inspect targets and submit selected domains into the audit queue.">
       <TargetList />
     </SampleView>
   );
 }
 export function RecordsRoute() {
   return (
-    <SampleView>
+    <SampleView subtitle="Browse credential records with audit status filtering, column controls, and manual or visual logical queries.">
       <RecordList />
     </SampleView>
   );
 }
 export function MonitorRoute() {
   return (
-    <SampleView>
+    <SampleView subtitle="Keyed by login page URL. Select any counter to drill down or select screenshots to inspect successful logins.">
       <JobList />
     </SampleView>
   );
@@ -41,7 +66,7 @@ export function TargetProfileRoute() {
   return (
     <SampleView>
       <nav aria-label="Target breadcrumb">
-        <Link to={paths.app.targets.path}>Target List</Link> / {domain}
+        <Link to={paths.app.targets.path}>Targets</Link> / {domain}
       </nav>
       <TargetProfile key={domain} domain={domain} />
     </SampleView>

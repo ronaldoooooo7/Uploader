@@ -2,6 +2,7 @@ import { DetailTable } from "./audit-grid";
 import {
   Alert,
   App,
+  Avatar,
   Button,
   Checkbox,
   Collapse,
@@ -16,13 +17,15 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useId, useState } from "react";
+import { NavLink } from "react-router-dom";
 import { paths } from "@/config/paths";
 import { api } from "@/lib/api-client";
 import { ApiError } from "@/lib/api-error";
 import { useAuditSample, type Enrichment } from "./use-audit-sample";
-import { type Target, type Tech, type Subdomain } from "./inventory";
+import { auditTimestamp, countryLabel, type Target, type Tech, type Subdomain } from "./inventory";
+import { CopyValue } from "./copy-value";
+import { useSubdomainComments } from "./api/get-console";
 
 async function readOnlyWrite(method: "post" | "patch", path: string, payload: object) {
   try {
@@ -37,17 +40,31 @@ async function readOnlyWrite(method: "post" | "patch", path: string, payload: ob
   }
 }
 
-export function QueueDialog({ targets, hostname }: { targets: Target[]; hostname?: string }) {
+export function QueueDialog({
+  targets,
+  hostname,
+  loginPage,
+  label = "Queue for audit",
+}: {
+  targets: Target[];
+  hostname?: string;
+  loginPage?: string;
+  label?: string;
+}) {
   const [open, setOpen] = useState(false);
   const { isAdmin, data } = useAuditSample();
   const { message } = App.useApp();
   const groups = targets
     .map((t) => ({
       domain: t.domain,
-      pages: t.subdomains.filter((s) => s.loginPage && (!hostname || s.subdomain === hostname)),
+      pages: t.subdomains.flatMap((s) =>
+        s.loginPage && (!hostname || s.subdomain === hostname) && (!loginPage || s.loginPage === loginPage)
+          ? [{ ...s, loginPage: s.loginPage }]
+          : [],
+      ),
     }))
-    .filter((t) => t.pages.length);
-  const names = groups.flatMap((t) => t.pages.map((p) => p.subdomain));
+    .filter((t) => !hostname || t.pages.length);
+  const names = groups.flatMap((t) => t.pages.map((p) => p.loginPage));
   const [checked, setChecked] = useState<string[]>([]);
   const [priorities, setPriorities] = useState<Record<string, number | null>>({});
   const [fallback, setFallback] = useState(5);
@@ -57,9 +74,25 @@ export function QueueDialog({ targets, hostname }: { targets: Target[]; hostname
       enabled ? [...new Set([...prev, ...names])] : prev.filter((n) => !names.includes(n)),
     );
   }
-  const priority = (key: string) => (
+  const recordCount = (domain: string, url: string) =>
+    data.records.filter((item) => item.target === domain && item.url === url).length;
+  const selectedRecords = groups.reduce(
+    (total, group) =>
+      total +
+      group.pages.reduce(
+        (count, page) =>
+          count + (checked.includes(page.loginPage) ? recordCount(group.domain, page.loginPage) : 0),
+        0,
+      ),
+    0,
+  );
+  const selectedGroups = groups.filter((group) =>
+    group.pages.some((page) => checked.includes(page.loginPage)),
+  ).length;
+  const priority = (key: string, label: string, disabled: boolean) => (
     <InputNumber
-      aria-label={"Priority for " + key}
+      aria-label={"Priority for " + label}
+      disabled={disabled}
       min={0}
       max={10}
       precision={0}
@@ -71,7 +104,7 @@ export function QueueDialog({ targets, hostname }: { targets: Target[]; hostname
   return (
     <>
       <Button
-        disabled={!names.length}
+        disabled={!targets.length || Boolean(hostname && !names.length)}
         size={hostname ? "small" : "middle"}
         onClick={() => {
           setChecked(names);
@@ -80,25 +113,25 @@ export function QueueDialog({ targets, hostname }: { targets: Target[]; hostname
           setOpen(true);
         }}
       >
-        Queue for audit
+        {label}
       </Button>
       <Modal
         open={open}
-        title="Queue for audit"
+        title="Confirm Audit Submission"
         width={720}
         onCancel={() => setOpen(false)}
-        okText="Submit to queue"
+        okText={"Confirm & Enqueue " + checked.length + " Subdomains"}
         confirmLoading={saving}
         okButtonProps={{ disabled: !checked.length }}
         onOk={async () => {
           const entries = groups.flatMap((g) =>
             g.pages
-              .filter((s) => checked.includes(s.subdomain))
+              .filter((s) => checked.includes(s.loginPage))
               .map((s) => ({
                 target: g.domain,
                 subdomain: s.subdomain,
                 loginPage: s.loginPage,
-                priority: priorities[s.subdomain] ?? priorities[g.domain] ?? fallback,
+                priority: priorities[s.loginPage] ?? priorities[g.domain] ?? fallback,
               })),
           );
           setSaving(true);
@@ -114,16 +147,15 @@ export function QueueDialog({ targets, hostname }: { targets: Target[]; hostname
         }}
       >
         <Flex vertical gap={12}>
+          <Alert
+            type="warning"
+            showIcon
+            title="Long-running process warning"
+            description="Review the selected login pages and their priorities. Queue submission is read-only in this console."
+          />
           <Flex gap={8} wrap="wrap" align="center">
-            <Checkbox
-              checked={checked.length === names.length}
-              indeterminate={!!checked.length && checked.length < names.length}
-              onChange={(e) => setChecked(e.target.checked ? names : [])}
-            >
-              Select all login pages
-            </Checkbox>
             <Slider
-              aria-label="Default queue priority"
+              aria-label="Fallback Queue Priority"
               style={{ width: 128 }}
               min={0}
               max={10}
@@ -131,7 +163,7 @@ export function QueueDialog({ targets, hostname }: { targets: Target[]; hostname
               onChange={setFallback}
             />
             <label>
-              Default priority{" "}
+              Fallback Queue Priority (0-10){" "}
               <InputNumber
                 min={0}
                 max={10}
@@ -140,42 +172,72 @@ export function QueueDialog({ targets, hostname }: { targets: Target[]; hostname
                 onChange={(v) => setFallback(v ?? 5)}
               />
             </label>
+            <Tag color={fallback >= 8 ? "volcano" : fallback >= 5 ? "gold" : undefined}>
+              {fallback >= 8 ? "Urgent" : fallback >= 5 ? "Normal" : "Low"}
+            </Tag>
           </Flex>
-          {groups.map((t) => (
-            <div key={t.domain}>
-              <Flex gap={8} align="center" wrap="wrap">
-                <Checkbox
-                  checked={t.pages.every((s) => checked.includes(s.subdomain))}
-                  indeterminate={
-                    t.pages.some((s) => checked.includes(s.subdomain)) &&
-                    !t.pages.every((s) => checked.includes(s.subdomain))
-                  }
-                  onChange={(e) =>
-                    toggle(
-                      t.pages.map((s) => s.subdomain),
-                      e.target.checked,
-                    )
-                  }
-                >
-                  {t.domain}
-                </Checkbox>
-                {priority(t.domain)}
-              </Flex>
-              {t.pages.map((s) => (
-                <Flex className="audit-queue-child" wrap="wrap" align="center" key={s.subdomain} gap={8}>
+          <Typography.Text strong>
+            Targets &amp; Subdomains Checklist ({checked.length} subdomains across {selectedGroups} targets
+            &middot; {selectedRecords} records)
+          </Typography.Text>
+          <Space wrap>
+            <Button size="small" onClick={() => setChecked(names)}>
+              Select all
+            </Button>
+            <Button size="small" onClick={() => setChecked([])}>
+              Unselect all
+            </Button>
+          </Space>
+          <Flex vertical gap={12} className="audit-queue-tree">
+            {groups.map((t) => (
+              <div key={t.domain}>
+                <Flex gap={8} align="center" wrap="wrap">
                   <Checkbox
-                    checked={checked.includes(s.subdomain)}
-                    onChange={(e) => toggle([s.subdomain], e.target.checked)}
+                    disabled={!t.pages.length}
+                    checked={t.pages.length > 0 && t.pages.every((s) => checked.includes(s.loginPage))}
+                    indeterminate={
+                      t.pages.some((s) => checked.includes(s.loginPage)) &&
+                      !t.pages.every((s) => checked.includes(s.loginPage))
+                    }
+                    onChange={(e) =>
+                      toggle(
+                        t.pages.map((s) => s.loginPage),
+                        e.target.checked,
+                      )
+                    }
                   >
-                    {s.loginPage} (
-                    {data.records.filter((r) => r.target === t.domain && r.url === s.loginPage).length}{" "}
-                    records)
+                    {t.domain} ({t.pages.filter((s) => checked.includes(s.loginPage)).length}/{t.pages.length}{" "}
+                    subdomains)
                   </Checkbox>
-                  {priority(s.subdomain)}
+                  {priority(t.domain, t.domain, !t.pages.some((s) => checked.includes(s.loginPage)))}
                 </Flex>
-              ))}
-            </div>
-          ))}
+                {!t.pages.length && <Typography.Text type="secondary">No login pages</Typography.Text>}
+                {t.pages.map((s) => (
+                  <Flex className="audit-queue-child" wrap="wrap" align="center" key={s.loginPage} gap={8}>
+                    <Checkbox
+                      checked={checked.includes(s.loginPage)}
+                      onChange={(e) => toggle([s.loginPage], e.target.checked)}
+                    >
+                      {s.subdomain} ({recordCount(t.domain, s.loginPage)} rec)
+                    </Checkbox>
+                    <span>{s.loginPage}</span>
+                    <Tag>
+                      {priorities[s.loginPage] != null
+                        ? "P" + priorities[s.loginPage]
+                        : priorities[t.domain] != null
+                          ? "Domain P" + priorities[t.domain]
+                          : "Fallback P" + fallback}
+                    </Tag>
+                    {priority(
+                      s.loginPage,
+                      s.subdomain + " (" + s.loginPage + ")",
+                      !checked.includes(s.loginPage),
+                    )}
+                  </Flex>
+                ))}
+              </div>
+            ))}
+          </Flex>
         </Flex>
       </Modal>
     </>
@@ -183,44 +245,92 @@ export function QueueDialog({ targets, hostname }: { targets: Target[]; hostname
 }
 
 export function ProfileEditor({ target }: { target: Target }) {
-  const { editTarget } = useAuditSample();
+  const { editTarget, data } = useAuditSample();
+  const suggestionId = useId();
   const [open, set] = useState(false);
+  const [error, setError] = useState("");
   const [form] = Form.useForm<Enrichment>();
   const fields = ["business", "company", "nationality", "language"] as const;
-  return (
-    <>
+  if (!open)
+    return (
       <Button
         size="small"
         onClick={() => {
-          form.setFieldsValue(target);
+          setError("");
           set(true);
         }}
       >
-        {target.enriched ? "Edit enrichment" : "Add enrichment"}
+        {target.enriched ? "Edit enrichment" : "Add Enriched Data"}
       </Button>
-      <Modal
-        open={open}
-        title={"Edit enrichment for " + target.domain}
-        onCancel={() => set(false)}
-        onOk={() => form.submit()}
-        okText="Save sample changes"
-      >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={(values) => {
-            editTarget(target.domain, values);
+    );
+  return (
+    <Form
+      form={form}
+      initialValues={target}
+      layout="vertical"
+      onFinish={async (values) => {
+        try {
+          await editTarget(target.domain, {
+            business: values.business?.trim() || null,
+            company: values.company?.trim() || null,
+            nationality: values.nationality?.trim().toUpperCase() || null,
+            language: values.language?.trim() || null,
+          });
+          set(false);
+        } catch {
+          setError("Enrichment editing is unavailable in this read-only console.");
+        }
+      }}
+    >
+      {error && <Alert type="warning" title={error} />}
+      {(["business", "language"] as const).map((field) => (
+        <datalist key={field} id={suggestionId + field}>
+          {[...new Set(data.targets.flatMap((item) => (item[field] ? [item[field]] : [])))]
+            .sort()
+            .map((value) => (
+              <option key={value} value={value} />
+            ))}
+        </datalist>
+      ))}
+      {fields.map((k) => (
+        <Form.Item key={k} name={k} label={k[0].toUpperCase() + k.slice(1)}>
+          {k === "nationality" ? (
+            <Select
+              allowClear
+              placeholder="Unspecified"
+              showSearch
+              optionFilterProp="label"
+              options={[
+                ...new Set([
+                  ...Array.from({ length: 676 }, (_, index) =>
+                    String.fromCharCode(65 + Math.floor(index / 26), 65 + (index % 26)),
+                  ).filter((code) => countryLabel(code) !== code),
+                  ...(target.nationality ? [target.nationality] : []),
+                ]),
+              ].map((value) => ({ value, label: countryLabel(value) }))}
+            />
+          ) : (
+            <Input
+              maxLength={240}
+              list={k === "business" || k === "language" ? suggestionId + k : undefined}
+            />
+          )}
+        </Form.Item>
+      ))}
+      <Space>
+        <Button type="primary" htmlType="submit">
+          Save
+        </Button>
+        <Button
+          onClick={() => {
+            form.resetFields();
             set(false);
           }}
         >
-          {fields.map((k) => (
-            <Form.Item key={k} name={k} label={k[0].toUpperCase() + k.slice(1)}>
-              <Input maxLength={240} />
-            </Form.Item>
-          ))}
-        </Form>
-      </Modal>
-    </>
+          Cancel
+        </Button>
+      </Space>
+    </Form>
   );
 }
 
@@ -231,12 +341,87 @@ export function SubdomainEditor({ sub, kind }: { sub: Subdomain; kind: "url" | "
   const [techs, setTechs] = useState<Tech[]>([]);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
-  const change = (i: number, f: keyof Tech, v: string) =>
-    setTechs(techs.map((t, j) => (j === i ? { ...t, [f]: v } : t)));
+  const [editing, setEditing] = useState<number | null>(null);
+  const [entry, setEntry] = useState<Tech>({ name: "", version: null, category: "" });
+  function resetEntry() {
+    setEditing(null);
+    setEntry({ name: "", version: null, category: "" });
+  }
+  function saveEntry() {
+    const name = entry.name.trim();
+    if (!name) return;
+    const existing = data.targets
+      .flatMap((target) => target.technologies)
+      .find((tech) => tech.name.toLowerCase() === name.toLowerCase());
+    const value = {
+      name,
+      version: entry.version?.trim() || null,
+      category: entry.category || existing?.category || "Miscellaneous",
+    };
+    setTechs((previous) =>
+      editing === null
+        ? [...previous, value]
+        : previous.map((tech, index) => (index === editing ? value : tech)),
+    );
+    resetEntry();
+  }
   const categories = [...new Set(data.targets.flatMap((t) => t.technologies.map((n) => n.category)))].sort();
+  const matching = techs
+    .map((tech, index) => ({ tech, index }))
+    .filter(({ tech }) =>
+      [tech.name, tech.version, tech.category].join(" ").toLowerCase().includes(search.toLowerCase()),
+    );
+  const groups = [...new Set(matching.map(({ tech }) => tech.category))]
+    .map((category) => ({
+      category,
+      rows: matching
+        .filter(({ tech }) => tech.category === category)
+        .sort((a, b) => a.tech.name.localeCompare(b.tech.name)),
+    }))
+    .sort((a, b) => b.rows.length - a.rows.length || a.category.localeCompare(b.category));
+  if (kind === "url" && open)
+    return (
+      <Flex vertical gap={6}>
+        {error && <Alert type="warning" title={error} />}
+        <Input
+          aria-label="Login page URL"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder={"https://" + sub.subdomain + "/login (blank to clear)"}
+        />
+        <Space wrap>
+          <Button
+            size="small"
+            type="primary"
+            onClick={async () => {
+              const value = url.trim();
+              if (value && !/^https?:\/\/[^\s]+$/i.test(value)) {
+                setError("Enter an HTTP or HTTPS URL.");
+                return;
+              }
+              try {
+                await editSubdomain(sub.subdomain, {
+                  loginPage: value,
+                  sensitivity: value ? (sub.sensitivity ?? "Medium") : null,
+                });
+                set(false);
+              } catch {
+                setError("Subdomain editing is unavailable in this read-only console.");
+              }
+            }}
+          >
+            Save
+          </Button>
+          <Button size="small" onClick={() => set(false)}>
+            Cancel
+          </Button>
+        </Space>
+      </Flex>
+    );
   return (
     <>
       <Button
+        className={kind === "tech" && sub.technologies.length ? "audit-preview-button" : undefined}
         size="small"
         onClick={() => {
           set(true);
@@ -244,92 +429,146 @@ export function SubdomainEditor({ sub, kind }: { sub: Subdomain; kind: "url" | "
           setTechs(sub.technologies);
           setError("");
           setSearch("");
+          resetEntry();
         }}
       >
-        {kind === "url" ? "Edit URL" : sub.technologies.length + " technologies"}
+        {kind === "url" ? (
+          "Edit URL"
+        ) : sub.technologies.length ? (
+          <span className="audit-cell-preview">
+            <span
+              className="audit-cell-preview-text"
+              title={sub.technologies.map((tech) => tech.name + " " + (tech.version ?? "")).join(", ")}
+            >
+              {sub.technologies
+                .slice(0, 2)
+                .map((tech) => tech.name + (tech.version ? " v" + tech.version : ""))
+                .join(", ")}
+              {sub.technologies.length > 2 ? " \u2026" : ""}
+            </span>
+            <Tag>{sub.technologies.length}</Tag>
+          </span>
+        ) : (
+          "Add tech"
+        )}
       </Button>
       <Modal
-        open={open}
-        width={kind === "url" ? 520 : 760}
-        title={(kind === "url" ? "Login page" : "Technologies") + " / " + sub.subdomain}
-        okText="Save sample changes"
+        open={kind === "tech" && open}
+        width={760}
+        title={"Technologies \u2014 " + sub.subdomain + " (" + techs.length + ")"}
+        okText="Done"
         onCancel={() => set(false)}
-        onOk={() => {
-          if (kind === "url") {
-            const value = url.trim();
-            if (value && !/^https?:\/\/[^\s]+$/i.test(value)) {
-              setError("Enter an HTTP or HTTPS URL.");
-              return;
-            }
-            editSubdomain(sub.subdomain, {
-              loginPage: value,
-              sensitivity: value ? (sub.sensitivity ?? "Medium") : null,
-            });
-          } else {
+        onOk={async () => {
+          if (JSON.stringify(techs) === JSON.stringify(sub.technologies)) {
+            set(false);
+            return;
+          }
+          try {
             if (techs.some((t) => !t.name.trim())) {
               setError("Each technology needs a name.");
               return;
             }
-            editSubdomain(sub.subdomain, { technologies: techs });
+            await editSubdomain(sub.subdomain, {
+              technologies: techs.map((tech) => ({
+                name: tech.name.trim(),
+                version: tech.version?.trim() || null,
+                category: tech.category || "Miscellaneous",
+              })),
+            });
+            set(false);
+          } catch {
+            setError("Subdomain editing is unavailable in this read-only console.");
           }
-          set(false);
         }}
       >
         {error && <Alert type="error" title={error} />}
-        {kind === "url" ? (
-          <Input aria-label="Login page URL" value={url} onChange={(e) => setUrl(e.target.value)} />
-        ) : (
-          <Flex vertical gap={10}>
-            <Input.Search
-              aria-label="Search technologies"
-              placeholder="Search technologies"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+        <Flex vertical gap={10}>
+          <Input.Search
+            aria-label="Search technologies"
+            placeholder="Search technologies"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <Flex wrap="wrap" gap={8}>
+            <Input
+              style={{ flex: "1 1 160px" }}
+              aria-label="Technology name"
+              placeholder="Add technology (e.g. Nginx)"
+              value={entry.name}
+              onChange={(event) => setEntry({ ...entry, name: event.target.value })}
+              onPressEnter={saveEntry}
             />
-            {techs.map(
-              (t, i) =>
-                [t.name, t.version, t.category].join(" ").toLowerCase().includes(search.toLowerCase()) && (
-                  <Flex key={i} wrap="wrap" gap={8}>
-                    <Input
-                      style={{ width: 168 }}
-                      aria-label="Technology name"
-                      value={t.name}
-                      onChange={(e) => change(i, "name", e.target.value)}
-                    />
-                    <Input
-                      aria-label="Version"
-                      style={{ width: 115 }}
-                      value={t.version ?? ""}
-                      onChange={(e) => change(i, "version", e.target.value)}
-                    />
-                    <Select
-                      aria-label="Category"
-                      style={{ minWidth: 150 }}
-                      value={t.category}
-                      options={categories.map((value) => ({ value }))}
-                      onChange={(v) => change(i, "category", v)}
-                    />
-                    <Button danger onClick={() => setTechs(techs.filter((_, j) => j !== i))}>
-                      Remove
-                    </Button>
-                  </Flex>
-                ),
-            )}
-            <Space wrap>
-              <Button
-                onClick={() => {
-                  setSearch("");
-                  setTechs([...techs, { name: "", version: "", category: "Miscellaneous" }]);
-                }}
-              >
-                Add technology
-              </Button>
-              <CopyValues
-                values={techs.map((t) => [t.name, t.version, t.category].filter(Boolean).join(" / "))}
-              />
-            </Space>
+            <Input
+              style={{ width: 100 }}
+              aria-label="Version"
+              placeholder="Version"
+              value={entry.version ?? ""}
+              onChange={(event) => setEntry({ ...entry, version: event.target.value })}
+              onPressEnter={saveEntry}
+            />
+            <Select
+              aria-label="Category"
+              placeholder="Category (auto)"
+              allowClear
+              style={{ minWidth: 140 }}
+              value={entry.category || undefined}
+              options={categories.map((value) => ({ value }))}
+              onChange={(value) => setEntry({ ...entry, category: value ?? "" })}
+            />
+            <Button disabled={!entry.name.trim()} onClick={saveEntry}>
+              {editing === null ? "Add" : "Save"}
+            </Button>
+            {editing !== null && <Button onClick={resetEntry}>Cancel</Button>}
           </Flex>
-        )}
+          {!groups.length && (
+            <Typography.Text type="secondary">
+              {techs.length
+                ? 'No technologies match "' + search + '".'
+                : "No technologies recorded for this subdomain yet."}
+            </Typography.Text>
+          )}
+          {groups.map(({ category, rows }) => (
+            <Flex vertical key={category} gap={8}>
+              <Typography.Text strong>{category}</Typography.Text>
+              {rows.map(({ tech: t, index: i }) => (
+                <Flex key={i} wrap="wrap" gap={8} align="center">
+                  <span>
+                    {t.name} {t.version || "n/a"}
+                  </span>
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      setEditing(i);
+                      setEntry(t);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    size="small"
+                    danger
+                    onClick={() => {
+                      setTechs(techs.filter((_, j) => j !== i));
+                      resetEntry();
+                    }}
+                  >
+                    Remove
+                  </Button>
+                  <CopyValue
+                    label="Technology"
+                    value={[t.name, t.version, t.category].filter(Boolean).join(" / ")}
+                    showValue={false}
+                  />
+                </Flex>
+              ))}
+            </Flex>
+          ))}
+          <Space wrap>
+            <CopyValues
+              values={techs.map((t) => [t.name, t.version, t.category].filter(Boolean).join(" / "))}
+            />
+          </Space>
+        </Flex>
       </Modal>
     </>
   );
@@ -344,8 +583,11 @@ export function Comments({ target, sub }: { target: Target; sub: Subdomain }) {
   const { message } = App.useApp();
   const [open, set] = useState(false);
   const [draft, setDraft] = useState("");
+  const [author, setAuthor] = useState("Alex Mercer");
   const [edit, setEdit] = useState("");
-  const comments = data.comments[target.domain + "::" + sub.subdomain] ?? [];
+  const initial = data.comments[target.domain + "::" + sub.subdomain] ?? [];
+  const query = useSubdomainComments(sub.subdomain, open);
+  const comments = query.data?.results ?? initial;
   return (
     <>
       <Button
@@ -354,26 +596,39 @@ export function Comments({ target, sub }: { target: Target; sub: Subdomain }) {
           set(true);
           setEdit("");
           setDraft("");
+          setAuthor("Alex Mercer");
         }}
       >
-        Comments ({comments.length})
+        {initial.length ? "Comments (" + initial.length + ")" : "Add"}
       </Button>
       <Modal
         open={open}
-        title={"Comments / " + sub.subdomain}
+        title={"Comments \u2014 " + sub.subdomain + " (" + comments.length + ")"}
         onCancel={() => set(false)}
         footer={<Button onClick={() => set(false)}>Close</Button>}
       >
+        {query.isError && <Alert type="error" title="Could not load comments" />}
+        {!comments.length && !query.isPending && (
+          <p>No comments yet for {sub.subdomain}. Add the first note below.</p>
+        )}
         {comments.map((c) => (
           <div key={c.id}>
+            <Avatar size="small">
+              {c.author
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((part) => part[0])
+                .join("")}
+            </Avatar>{" "}
             <Typography.Text strong>{c.author}</Typography.Text>{" "}
-            <Typography.Text type="secondary">{new Date(c.timestamp).toLocaleString()}</Typography.Text>
+            <Typography.Text type="secondary">{auditTimestamp(c.timestamp)}</Typography.Text>
             <p>{c.text}</p>
             <Button
               size="small"
               onClick={() => {
                 setEdit(c.id);
                 setDraft(c.text);
+                setAuthor(c.author);
               }}
             >
               Edit
@@ -389,18 +644,26 @@ export function Comments({ target, sub }: { target: Target; sub: Subdomain }) {
                 ? await readOnlyWrite(
                     edit ? "patch" : "post",
                     edit ? url + encodeURIComponent(edit) + "/" : url,
-                    { text: draft, subdomain: sub.subdomain },
+                    { text: draft.trim(), author: author.trim(), subdomain: sub.subdomain },
                   )
                 : "Comments are read-only in this preview.",
             );
           }}
         >
+          <Form.Item label="Author">
+            <Input aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)} />
+          </Form.Item>
           <Form.Item label={edit ? "Edit comment" : "New comment"}>
-            <Input.TextArea rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} />
+            <Input.TextArea
+              rows={3}
+              value={draft}
+              placeholder={"Add a comment for " + sub.subdomain + "\u2026"}
+              onChange={(e) => setDraft(e.target.value)}
+            />
           </Form.Item>
           <Space>
             <Button disabled={!draft.trim()} htmlType="submit">
-              Save comment
+              {edit ? "Save Comment" : "Add Comment"}
             </Button>
             {edit && (
               <Button
@@ -424,7 +687,7 @@ export function QuickProfiles() {
   const [open, set] = useState(false);
   const [selected, select] = useState(tracked);
   const [search, searchFor] = useState("");
-  const latest = Math.max(...data.records.map((r) => Date.parse(r.validatedAt ?? r.discoveredAt)));
+  const latest = Math.max(...data.records.map((r) => Date.parse(r.validatedAt ?? r.discoveredAt ?? "")));
   const domains = [...new Set(data.audits.map((j) => j.target))].sort().map((domain) => {
     const stages = data.audits.filter((j) => j.target === domain).map((j) => j.stage);
     return {
@@ -437,6 +700,7 @@ export function QuickProfiles() {
           r.validatedAt &&
           Date.parse(r.validatedAt) >= latest - 7 * 86400000,
       ).length,
+      total: data.records.filter((r) => r.target === domain && r.status === "valid").length,
     };
   });
   return (
@@ -445,16 +709,37 @@ export function QuickProfiles() {
         items={[
           {
             key: "tracked",
-            label: "Quick profiles",
+            label: "Quick Profiles",
             children: (
               <Space wrap>
+                <Typography.Text type="secondary">
+                  Admin tracked &middot; Audit process &middot; Valid (last 7d)
+                </Typography.Text>
+                {!tracked.length && (
+                  <Typography.Text>No audited domains tracked. Click Edit to add.</Typography.Text>
+                )}
                 {domains
                   .filter((t) => tracked.includes(t.domain))
                   .map((t) => (
                     <Tag key={t.domain}>
-                      <Link to={paths.app.targets.path + "/" + encodeURIComponent(t.domain)}>
-                        {t.domain} ({t.count} valid)
-                      </Link>
+                      <NavLink
+                        to={paths.app.targets.path + "/" + encodeURIComponent(t.domain)}
+                        style={({ isActive }) => (isActive ? { fontWeight: 700 } : undefined)}
+                      >
+                        <span
+                          className="audit-swatch"
+                          title={t.stage}
+                          style={{
+                            background:
+                              t.stage === "running"
+                                ? "#2563eb"
+                                : t.stage === "queued"
+                                  ? "#b45309"
+                                  : "#047857",
+                          }}
+                        />
+                        {t.domain} {data.source === "sample" && "(" + t.count + " valid)"}
+                      </NavLink>
                     </Tag>
                   ))}
                 {isAdmin && (
@@ -466,7 +751,7 @@ export function QuickProfiles() {
                       set(true);
                     }}
                   >
-                    Manage quick profiles
+                    Edit
                   </Button>
                 )}
               </Space>
@@ -476,22 +761,24 @@ export function QuickProfiles() {
       />
       <Modal
         open={open}
-        title="Manage quick profiles"
+        title="Admin: Tracked Quick Profiles"
         onCancel={() => set(false)}
         onOk={() => {
           setTracked(selected);
           set(false);
         }}
-        okText="Save"
+        okText={"Save Tracked Domains (" + selected.length + ")"}
       >
         <Input.Search
-          aria-label="Find audited domain"
+          aria-label="Filter audited domains"
           value={search}
           onChange={(e) => searchFor(e.target.value)}
         />
-        <Button onClick={() => select([])}>Clear selection</Button>
+        <Button onClick={() => select([])}>Clear all</Button>
         <DetailTable
           size="small"
+          scroll={{ x: 430 }}
+          locale={{ emptyText: "No audited domains match your search." }}
           rowKey="domain"
           dataSource={domains.filter((d) => d.domain.includes(search.toLowerCase()))}
           rowSelection={{
@@ -499,10 +786,24 @@ export function QuickProfiles() {
             preserveSelectedRowKeys: true,
             onChange: (keys) => select(keys.map(String)),
           }}
+          onRow={(row) => ({
+            onClick: (event) => {
+              if ((event.target as HTMLElement).closest("label,input,button,a")) return;
+              select((current) =>
+                current.includes(row.domain)
+                  ? current.filter((domain) => domain !== row.domain)
+                  : [...current, row.domain],
+              );
+            },
+          })}
           columns={[
             { title: "Audited domain", dataIndex: "domain" },
-            { title: "Stage", dataIndex: "stage" },
-            { title: "Valid in last 7 days", dataIndex: "count" },
+            { title: "Audit Stage", dataIndex: "stage" },
+            {
+              title: "Valid (Last 7d)",
+              render: (_, row) =>
+                data.source === "sample" ? row.count + " valid (" + row.total + " total)" : "\u2014",
+            },
           ]}
         />
       </Modal>

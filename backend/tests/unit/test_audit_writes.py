@@ -9,6 +9,9 @@ import pytest
     ("post", "/api/audit/sample/queue/"),
     ("post", "/api/audit/sample/targets/example.test/comments/"),
     ("patch", "/api/audit/sample/targets/example.test/comments/sc-1/"),
+    ("patch", "/api/audit/targets/example.test/enrichment/"),
+    ("patch", "/api/audit/subdomains/example.test/login-page/"),
+    ("patch", "/api/audit/subdomains/example.test/technologies/"),
 ])
 def test_audit_mutations_are_operator_only_and_read_only(method, path, api, auth_api, admin_api):
     assert getattr(api, method)(path, {}, format="json").status_code == 401

@@ -222,6 +222,9 @@ ELASTIC = {
     "FIELDS": env_list("ELASTIC_FIELDS", ["timestamp", "source", "event", "count"]),
     "SORT_FIELD": env_str("ELASTIC_SORT_FIELD", "timestamp"),
 }
+CREDENTIAL_DATA_SOURCE = env_str("CREDENTIAL_DATA_SOURCE", "sample")
+CREDENTIAL_ELASTIC_INDEX = env_str("CREDENTIAL_ELASTIC_INDEX", "")
+AUDIT_SAMPLE_PROGRESS = env_bool("AUDIT_SAMPLE_PROGRESS", False)
 
 # ------------------------------------------------------------------------- stats
 # MinIO capacity shown on the dashboard is cached this long (fewer admin calls).

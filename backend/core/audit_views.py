@@ -31,3 +31,10 @@ def add_comment(request, target_id):
 @permission_classes([AdministratorOnly])
 def edit_comment(request, target_id, comment_id):
     raise AuditWriteUnavailable()
+
+
+@extend_schema(request=None, responses={501: error("Editing audit inventory is unavailable.")})
+@api_view(["PATCH"])
+@permission_classes([AdministratorOnly])
+def edit_inventory(request, **kwargs):
+    raise AuditWriteUnavailable()

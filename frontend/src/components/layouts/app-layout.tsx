@@ -18,7 +18,17 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { paths } from "@/config/paths";
 import { useLogout, useUser } from "@/lib/auth";
 
-export function AppLayout({ children, auditShortcuts }: { children: ReactNode; auditShortcuts?: ReactNode }) {
+type AuditNavigation = { targets: number; jobs: number; records?: number; running: number; queued: number };
+
+export function AppLayout({
+  children,
+  auditShortcuts,
+  auditNavigation,
+}: {
+  children: ReactNode;
+  auditShortcuts?: ReactNode;
+  auditNavigation?: AuditNavigation;
+}) {
   const location = useLocation();
   const navigate = useNavigate();
   const user = useUser();
@@ -40,6 +50,17 @@ export function AppLayout({ children, auditShortcuts }: { children: ReactNode; a
         [paths.app.audits.path]: "Audit Monitor",
         [paths.app.profile.path]: "Profile",
       }[selected] ?? "Workspace");
+  const navLabel = (label: string, badge?: number | string, running = false) =>
+    badge === undefined ? (
+      label
+    ) : (
+      <span className="audit-nav-label">
+        <span>{label}</span>
+        <span className="audit-nav-badge" data-running={running || undefined}>
+          {badge}
+        </span>
+      </span>
+    );
 
   return (
     <Layout className="app-shell">
@@ -71,7 +92,7 @@ export function AppLayout({ children, auditShortcuts }: { children: ReactNode; a
           <Menu
             theme="light"
             mode="inline"
-            selectedKeys={[selected]}
+            selectedKeys={isTargetProfile ? [] : [selected]}
             onClick={({ key }) => {
               navigate(key);
               setMenuOpen(false);
@@ -81,10 +102,30 @@ export function AppLayout({ children, auditShortcuts }: { children: ReactNode; a
                 type: "group",
                 label: "Audit management",
                 children: [
-                  { key: paths.app.audit.path, icon: <DashboardOutlined />, label: "System Overview" },
-                  { key: paths.app.targets.path, icon: <GlobalOutlined />, label: "Target List" },
-                  { key: paths.app.records.path, icon: <KeyOutlined />, label: "Credential Records" },
-                  { key: paths.app.audits.path, icon: <AuditOutlined />, label: "Audit Monitor" },
+                  {
+                    key: paths.app.audit.path,
+                    icon: <DashboardOutlined />,
+                    label: navLabel("System Overview", auditNavigation ? "Live" : undefined),
+                  },
+                  {
+                    key: paths.app.targets.path,
+                    icon: <GlobalOutlined />,
+                    label: navLabel("Target List", auditNavigation?.targets),
+                  },
+                  {
+                    key: paths.app.records.path,
+                    icon: <KeyOutlined />,
+                    label: navLabel("Credential Records", auditNavigation?.records),
+                  },
+                  {
+                    key: paths.app.audits.path,
+                    icon: <AuditOutlined />,
+                    label: navLabel(
+                      "Audit Monitor",
+                      auditNavigation?.jobs,
+                      Boolean(auditNavigation?.running),
+                    ),
+                  },
                 ],
               },
               {
@@ -113,6 +154,24 @@ export function AppLayout({ children, auditShortcuts }: { children: ReactNode; a
             ]}
           />
           {selected.startsWith(paths.app.audit.path) && auditShortcuts}
+          {auditNavigation && (
+            <div className="audit-nav-indicator">
+              <span
+                className="audit-swatch"
+                aria-hidden="true"
+                style={{
+                  backgroundColor: auditNavigation.running
+                    ? "#2563eb"
+                    : auditNavigation.queued
+                      ? "#b45309"
+                      : "#047857",
+                }}
+              />
+              {auditNavigation.running || auditNavigation.queued
+                ? auditNavigation.running + " auditing / " + auditNavigation.queued + " queued"
+                : "All audits done"}
+            </div>
+          )}
         </nav>
       </aside>
       <Layout className="app-workspace">

@@ -1,9 +1,13 @@
 import { DetailTable } from "./audit-grid";
+import { CopyValue } from "./copy-value";
+import { useAuditRecords, useMetadataSummary } from "./api/get-console";
 import {
   Button,
+  App,
+  Tag,
+  Alert,
   AutoComplete,
   Card,
-  Collapse,
   Typography,
   Space,
   Col,
@@ -11,18 +15,16 @@ import {
   Progress,
   Row,
   Select,
+  Segmented,
   Statistic,
-  Table,
-  Tag,
-  Tabs,
   theme,
 } from "antd";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { paths } from "@/config/paths";
-import { Detail, FilterSelect, TargetLink } from "./audit-grid";
-import { href, inPeriod, processingTime, stageAt } from "./inventory";
+import { Detail, TargetLink } from "./audit-grid";
+import { auditTimestamp, href, inPeriod, processingTime, stageAt } from "./inventory";
 
 import { StatusDonut, TrendChart } from "./trend-chart";
 import { SamplePassword, Screenshots } from "./audit-tables";
@@ -31,8 +33,9 @@ import { useAuditSample } from "./use-audit-sample";
 const day = 86400000;
 // Anchor relative ranges to the sample snapshot so they remain useful after deployment.
 export function AuditOverview() {
+  const { message } = App.useApp();
   const {
-    data: { records, audits, targets },
+    data: { records, audits, targets, source },
     refresh,
   } = useAuditSample();
   const [seconds, setSeconds] = useState(30);
@@ -40,19 +43,34 @@ export function AuditOverview() {
   useEffect(() => {
     if (!seconds) return;
     const id = setInterval(() => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       refresh();
       setUpdated(new Date());
     }, seconds * 1000);
     return () => clearInterval(id);
   }, [seconds, refresh]);
-  const end =
-    Math.max(
-      ...records.map((r) => Date.parse(r.validatedAt ?? r.discoveredAt)),
-      ...audits.map((j) => Date.parse(processingTime(j))),
-    ) + 1;
+  const live = source === "elastic";
+  const end = live
+    ? updated.getTime()
+    : (Math.max(
+        0,
+        ...records.map((r) => Date.parse(r.validatedAt ?? r.discoveredAt ?? "") || 0),
+        ...audits.map((j) => Date.parse(processingTime(j))),
+      ) || updated.getTime()) + 1;
 
   const [params, setParams] = useSearchParams();
   const target = params.get("target") ?? "";
+  const [targetDraft, setTargetDraft] = useState<{ applied: string; value: string }>();
+  const draftTarget = targetDraft?.applied === target ? targetDraft.value : target;
+  function applyTarget() {
+    const value = draftTarget.trim();
+    if (value === target) return;
+    const next = new URLSearchParams(params);
+    if (value) next.set("target", value);
+    else next.delete("target");
+    setTargetDraft(undefined);
+    setParams(next, { replace: true });
+  }
   const sensitivity = params.get("sensitivity") ?? "";
   const { token } = theme.useToken();
   const period = Number(params.get("days"));
@@ -86,18 +104,19 @@ export function AuditOverview() {
   );
   const exactTarget = targets.some((t) => t.domain === target);
   const targetParams = exactTarget ? { target, q: "" } : { target: "", q: target };
-  const totals = (status: string) => filtered.filter((r) => r.status === status).length;
   const recordHref = (status: string, extra: Record<string, string> = {}) =>
-    href(paths.app.records.path, { ...targetParams, sensitivity, status, ...extra });
+    href(paths.app.records.path, {
+      ...(live ? { domainContains: target } : targetParams),
+      sensitivity,
+      status,
+      ...extra,
+    });
   const jobHref = (stage: string, extra: Record<string, string> = {}) =>
     href(paths.app.audits.path, { ...targetParams, sensitivity, stage, ...extra });
   const targetHref = (extra: Record<string, string> = {}) =>
     href(paths.app.targets.path, { ...targetParams, sensitivity, loginPages: "all", ...extra });
   const range = { from: new Date(start).toISOString(), until: new Date(end).toISOString() };
   const valid = filtered.filter((r) => r.status === "valid");
-  const latest = [...valid]
-    .sort((a, b) => (b.validatedAt ?? "").localeCompare(a.validatedAt ?? ""))
-    .slice(0, 5);
   const currentMonth = new Date(end);
   const buckets = Array.from({ length: bucketCount }, (_, i) => {
     const index = i + 1 - bucketCount;
@@ -120,6 +139,47 @@ export function AuditOverview() {
     };
   });
   const dates = buckets.map((b) => b.from);
+  const summaryParams = new URLSearchParams({
+    start: range.from,
+    end: range.until,
+    ...(target ? { target } : {}),
+    ...(sensitivity ? { sensitivity } : {}),
+  });
+  for (const edge of [...dates, range.until]) summaryParams.append("edge", edge);
+  const summary = useMetadataSummary(summaryParams, live);
+  const metrics = summary.data;
+  const latestMetadata = useAuditRecords(
+    new URLSearchParams({
+      status: "valid",
+      page_size: "5",
+      ordering: "-validatedAt",
+      ...(target ? { domainContains: target } : {}),
+      ...(sensitivity ? { sensitivity } : {}),
+    }),
+    live,
+    source,
+  );
+  const latest = live
+    ? (latestMetadata.data?.results ?? [])
+    : [...valid]
+        .sort((a, b) =>
+          (b.validatedAt ?? b.discoveredAt ?? "").localeCompare(a.validatedAt ?? a.discoveredAt ?? ""),
+        )
+        .slice(0, 5);
+  buckets.forEach((bucket, i) => {
+    const trend = metrics?.timeline[i];
+    if (trend) {
+      bucket.processed = trend.processed;
+      bucket.valid = trend.valid;
+    }
+  });
+  const totals = (status: "valid" | "invalid" | "untried" | "unknown") =>
+    metrics?.[status] ?? filtered.filter((r) => r.status === status).length;
+  const recordTotal = metrics?.total ?? filtered.length;
+  const statusLabels =
+    live && totals("unknown") > 0
+      ? (["valid", "invalid", "untried", "unknown"] as const)
+      : (["valid", "invalid", "untried"] as const);
   const targetMetrics = scopedTargets.map((t) => ({
     domain: t.domain,
     records: filtered.filter((r) => r.target === t.domain).length,
@@ -133,19 +193,32 @@ export function AuditOverview() {
     const previous = times.filter((t) =>
       inPeriod(t, new Date(start - days * day).toISOString(), range.from),
     ).length;
-    const change = previous ? Math.round(((current - previous) * 100) / previous) : current ? 100 : 0;
+    return delta(current, previous);
+  }
+  function delta(current: number, previous: number) {
+    const change = previous ? Math.round(((current - previous) * 1000) / previous) / 10 : current ? 100 : 0;
     return (change > 0 ? "+" : "") + change + "% vs previous period";
   }
-  const checked = filtered.length - totals("untried");
+  const checked = totals("valid") + totals("invalid");
+  const screenshotCount = jobs.filter((job) => job.screenshots.length).length;
+  const percent = (n: number, base: number) => ((100 * n) / (base || 1)).toFixed(1) + "%";
   const opened = scopedTargets.map((t) => t.discoveredAt),
     discovered = filtered.map((r) => r.discoveredAt);
+  const newTargets = opened.filter((date) => inPeriod(date, range.from, range.until)).length;
+  const newRecords =
+    metrics?.periods.current ??
+    (live ? null : discovered.filter((date) => inPeriod(date, range.from, range.until)).length);
   const techVersions = (name: string, category: string) =>
     scopedTargets.flatMap((t) =>
       t.technologies
         .filter((v) => v.category === category && v.name === name)
         .map((v) => ({ domain: t.domain, version: v.version || "Unspecified", count: v.count })),
     );
-  const technologies = new Map<string, { category: string; name: string; domains: Set<string> }>();
+  const technologies = new Map<
+    string,
+    { category: string; name: string; domains: Set<string>; usage: number }
+  >();
+  const categoryStats = new Map<string, { domains: Set<string>; usage: number }>();
   for (const t of scopedTargets)
     for (const tech of t.technologies) {
       const key = tech.category + "::" + tech.name;
@@ -153,24 +226,41 @@ export function AuditOverview() {
         category: tech.category,
         name: tech.name,
         domains: new Set<string>(),
+        usage: 0,
       };
       entry.domains.add(t.domain);
+      entry.usage += tech.count || 1;
       technologies.set(key, entry);
+      const group = categoryStats.get(tech.category) ?? { domains: new Set<string>(), usage: 0 };
+      group.domains.add(t.domain);
+      group.usage += tech.count || 1;
+      categoryStats.set(tech.category, group);
     }
   const techs = [...technologies.values()].sort(
-    (a, b) => b.domains.size - a.domains.size || a.name.localeCompare(b.name),
+    (a, b) => b.domains.size - a.domains.size || b.usage - a.usage || a.name.localeCompare(b.name),
   );
-  const categories = [...new Set(techs.map((t) => t.category))];
+  const categories = [...categoryStats].sort(
+    ([a, aa], [b, bb]) => bb.domains.size - aa.domains.size || bb.usage - aa.usage || a.localeCompare(b),
+  );
   return (
     <Flex vertical gap={16}>
+      {live && summary.isError && (
+        <Alert
+          type="error"
+          showIcon
+          title="Credential metadata aggregates are unavailable."
+          action={<Button onClick={() => void summary.refetch()}>Retry</Button>}
+        />
+      )}
       <Card size="small">
         <Flex className="grid-filter-bar" wrap="wrap" align="end" gap={12}>
-          <label className="grid-filter-field">
-            <span className="grid-filter-label">Reporting period</span>
-            <Select
+          <div className="grid-filter-field">
+            <span className="grid-filter-label">Period</span>
+            <Segmented
+              className="audit-stages"
               aria-label="Reporting period"
               value={days}
-              options={[7, 14, 30, 90].map((value) => ({ value, label: "Last " + value + " days" }))}
+              options={[7, 14, 30, 90].map((value) => ({ value, label: value + "d" }))}
               onChange={(v) =>
                 setParams((p) => {
                   p.set("days", String(v));
@@ -178,13 +268,14 @@ export function AuditOverview() {
                 })
               }
             />
-          </label>
-          <label className="grid-filter-field">
-            <span className="grid-filter-label">Group by</span>
-            <Select
-              aria-label="Group by"
+          </div>
+          <div className="grid-filter-field">
+            <span className="grid-filter-label">Granularity</span>
+            <Segmented
+              className="audit-stages"
+              aria-label="Granularity"
               value={grouping}
-              options={["Daily", "Weekly", "Monthly"].map((value) => ({ value }))}
+              options={["Daily", "Weekly", "Monthly"]}
               onChange={(v) =>
                 setParams((p) => {
                   p.set("group", v);
@@ -192,43 +283,43 @@ export function AuditOverview() {
                 })
               }
             />
-          </label>
+          </div>
           <label className="grid-filter-field">
             <span className="grid-filter-label">Target</span>
             <AutoComplete
               aria-label="Target"
-              value={target}
+              value={draftTarget}
               allowClear
-              placeholder="Filter by domain"
+              placeholder="Search domain&hellip;"
               options={targets
-                .filter((t) => t.domain.includes(target.toLowerCase()))
+                .filter((t) => t.domain.includes(draftTarget.toLowerCase()))
                 .map((t) => ({ value: t.domain }))}
-              onChange={(v) =>
-                setParams(
-                  (p) => {
-                    if (v) p.set("target", v);
-                    else p.delete("target");
-                    return p;
-                  },
-                  { replace: true },
-                )
-              }
+              onChange={(value) => setTargetDraft({ applied: target, value })}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) applyTarget();
+              }}
             />
           </label>
-          <FilterSelect
-            label="Sensitivity"
-            name="sensitivity"
-            values={["Low", "Medium", "High", "Not detected"]}
-          />
-          <Button onClick={() => setParams({})}>Reset filters</Button>
-          <Tag>Sample data</Tag>
+          <Button type="primary" onClick={applyTarget}>
+            Apply target filter
+          </Button>
+          {(days !== 30 || grouping !== "Daily" || target) && (
+            <Button
+              onClick={() => {
+                setTargetDraft(undefined);
+                setParams({});
+              }}
+            >
+              Reset filters
+            </Button>
+          )}
           <Space wrap>
             <Select
               aria-label="Auto-refresh"
               value={seconds}
               options={[0, 15, 30, 60, 300].map((value) => ({
                 value,
-                label: value ? "Every " + value + "s" : "Auto-refresh off",
+                label: value ? "Every " + (value === 300 ? "5m" : value + "s") : "Auto: Off",
               }))}
               onChange={setSeconds}
             />
@@ -236,11 +327,18 @@ export function AuditOverview() {
               onClick={() => {
                 refresh();
                 setUpdated(new Date());
+                message.success("System overview refreshed.", 4.2);
               }}
             >
               Refresh
             </Button>
-            <Typography.Text type="secondary">Updated {updated.toLocaleTimeString()}</Typography.Text>
+            <Typography.Text type="secondary">
+              <span
+                className="audit-swatch"
+                style={{ background: seconds ? token.colorSuccess : token.colorWarning }}
+              />
+              Updated {updated.toLocaleTimeString()}
+            </Typography.Text>
           </Space>
         </Flex>
       </Card>
@@ -251,51 +349,97 @@ export function AuditOverview() {
             value: scopedTargets.length,
             url: targetHref(),
             delta: periodChange(opened),
-            sub: scopedTargets.filter((t) => t.enriched).length + " enriched",
+            sub:
+              scopedTargets.filter((t) => t.enriched).length +
+              " enriched (" +
+              (Math.round(
+                (100 * scopedTargets.filter((t) => t.enriched).length) / (scopedTargets.length || 1),
+              ) +
+                "%") +
+              ")",
           },
           {
             label: "Credential records",
-            value: filtered.length,
+            value: live && !metrics ? "\u2014" : recordTotal,
             url: recordHref(""),
-            delta: periodChange(discovered),
-            sub: checked + " checked",
+            delta: metrics
+              ? delta(metrics.periods.current, metrics.periods.previous)
+              : live
+                ? ""
+                : periodChange(discovered),
+            sub: checked + " checked / " + totals("untried") + " untried",
           },
           {
             label: "Valid credentials",
-            value: totals("valid"),
+            value: live && !metrics ? "\u2014" : totals("valid"),
             url: recordHref("valid"),
-            delta: periodChange(valid.map((r) => r.validatedAt)),
-            sub: Math.round((100 * valid.length) / (checked || 1)) + "% of checked",
+            delta: metrics
+              ? delta(metrics.periods.valid_current, metrics.periods.valid_previous)
+              : live
+                ? ""
+                : periodChange(valid.map((r) => r.validatedAt)),
+            sub:
+              live && !metrics ? "Metadata unavailable" : percent(totals("valid"), checked) + " of checked",
           },
           {
-            label: "Audit jobs",
+            label: "Audits pipeline",
             value: jobs.length,
             url: jobHref(""),
             delta: periodChange(jobs.map((j) => j.createdAt)),
-            sub: jobs.filter((j) => j.stage === "running").length + " running",
+            sub: ["done", "queued", "running"]
+              .map((stage) => jobs.filter((job) => job.stage === stage).length + " " + stage)
+              .join(" / "),
           },
           {
             label: "Login page URLs",
             value: loginPages.length,
-            url: targetHref({ loginPages: "present" }),
+            url: jobHref("done"),
             delta: periodChange(
               loginPages.map((p) => scopedTargets.find((t) => t.domain === p.domain)!.discoveredAt),
             ),
-            sub: jobs.filter((j) => j.screenshots.length).length + " with screenshots",
+            sub: screenshotCount + " with screenshots (" + percent(screenshotCount, loginPages.length) + ")",
           },
           {
-            label: "New this period",
-            value: filtered.filter((r) => inPeriod(r.discoveredAt, range.from, range.until)).length,
-            url: recordHref("", range),
-            delta: periodChange([...opened, ...discovered]),
-            sub: opened.filter((t) => inPeriod(t, range.from, range.until)).length + " new targets",
+            label: "New This Period (" + days + "d)",
+            value: newRecords ?? "\u2014",
+            url: targetHref(),
+            delta: metrics
+              ? delta(
+                  metrics.periods.current + newTargets,
+                  metrics.periods.previous +
+                    opened.filter((date) =>
+                      inPeriod(date, new Date(start - days * day).toISOString(), range.from),
+                    ).length,
+                )
+              : live
+                ? ""
+                : periodChange([...opened, ...discovered]),
+            sub:
+              "+" + newTargets + " targets" + (newRecords === null ? "" : " / +" + newRecords + " records"),
           },
         ].map((k) => (
-          <Col key={k.label} xs={12} md={8} xxl={4}>
+          <Col key={k.label} xs={24} sm={12} lg={8} xxl={4}>
             <Card size="small">
-              <Statistic title={<Link to={k.url}>{k.label}</Link>} value={k.value} />
+              <Statistic
+                title={<Link to={k.url}>{k.label}</Link>}
+                value={k.value}
+                prefix={
+                  k.label.startsWith("New This Period") && typeof k.value === "number" ? "+" : undefined
+                }
+              />
               <Typography.Text type="secondary">{k.sub}</Typography.Text>
-              <div>{k.delta}</div>
+              {k.delta && (
+                <div>
+                  <Typography.Text
+                    type={
+                      k.delta.startsWith("+") ? "success" : k.delta.startsWith("-") ? "danger" : "secondary"
+                    }
+                  >
+                    {k.delta.startsWith("+") ? "\u25b2" : k.delta.startsWith("-") ? "\u25bc" : "\u2014"}{" "}
+                    {k.delta}
+                  </Typography.Text>
+                </div>
+              )}
             </Card>
           </Col>
         ))}
@@ -303,11 +447,18 @@ export function AuditOverview() {
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={8}>
           <TrendChart
-            title="Activity over time"
+            title="Activity Over Time"
             dates={dates}
+            summary={
+              buckets.reduce((sum, bucket) => sum + bucket.processed, 0) +
+              " records / " +
+              buckets.reduce((sum, bucket) => sum + bucket.jobs, 0) +
+              " audits"
+            }
             series={[
               {
-                label: "Records checked",
+                label: "Records processed",
+                href: recordHref("checked", { ...range, dateField: "validated" }),
                 color: token.colorPrimary,
                 values: buckets.map((b) => ({
                   count: b.processed,
@@ -316,6 +467,7 @@ export function AuditOverview() {
               },
               {
                 label: "Audits processed",
+                href: jobHref("", { ...range, dateField: "processed" }),
                 color: token.colorSuccess,
                 values: buckets.map((b) => ({
                   count: b.jobs,
@@ -327,11 +479,12 @@ export function AuditOverview() {
         </Col>
         <Col xs={24} xl={8}>
           <TrendChart
-            title="Valid credential discovery"
+            title="Valid Credential Discovery"
             dates={dates}
             series={[
               {
-                label: "Valid credentials",
+                label: "Valid credentials found (click to inspect)",
+                href: recordHref("valid", { ...range, dateField: "validated" }),
                 color: token.colorSuccess,
                 values: buckets.map((b) => ({
                   count: b.valid,
@@ -343,11 +496,19 @@ export function AuditOverview() {
         </Col>
         <Col xs={24} xl={8}>
           <TrendChart
-            title="Queue depth over time"
+            title="Queue Depth Over Time"
             dates={dates}
+            stacked
+            summary={
+              "Now " +
+              jobs.filter((job) => job.stage === "queued").length +
+              " / Peak " +
+              Math.max(0, ...buckets.map((bucket) => bucket.queued))
+            }
             series={[
               {
-                label: "Queued",
+                label: "Queued backlog",
+                href: jobHref("queued"),
                 color: token.colorWarning,
                 values: buckets.map((b) => ({
                   count: b.queued,
@@ -355,7 +516,8 @@ export function AuditOverview() {
                 })),
               },
               {
-                label: "Running",
+                label: "Active running",
+                href: jobHref("running"),
                 color: token.colorPrimary,
                 values: buckets.map((b) => ({
                   count: b.running,
@@ -368,23 +530,28 @@ export function AuditOverview() {
       </Row>
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={8}>
-          <Card title="Audit status">
+          <Card title="Audit Status Breakdown">
             <StatusDonut
-              values={["valid", "invalid", "untried"].map((s, i) => ({
+              values={statusLabels.map((s, i) => ({
                 status: s,
                 value: totals(s),
                 url: recordHref(s),
-                color: [token.colorSuccess, token.colorError, token.colorTextQuaternary][i],
+                color: [
+                  token.colorSuccess,
+                  token.colorError,
+                  token.colorTextQuaternary,
+                  token.colorTextSecondary,
+                ][i],
               }))}
             />
-            {["valid", "invalid", "untried"].map((s) => (
+            {statusLabels.map((s) => (
               <Link className="audit-chart-link" key={s} to={recordHref(s)}>
                 <Flex justify="space-between">
                   <span>{s}</span>
                   <strong>{totals(s)}</strong>
                 </Flex>
                 <Progress
-                  percent={(100 * totals(s)) / (filtered.length || 1)}
+                  percent={(100 * totals(s)) / (recordTotal || 1)}
                   showInfo={false}
                   size="small"
                   status={s === "invalid" ? "exception" : s === "valid" ? "success" : "normal"}
@@ -394,7 +561,32 @@ export function AuditOverview() {
           </Card>
         </Col>
         <Col xs={24} lg={8}>
-          <Card title="Login page sensitivity">
+          <Card title="Sensitivity Distribution">
+            {loginPages.length === 0 ? (
+              <Typography.Text>No login URLs</Typography.Text>
+            ) : (
+              <div className="audit-sensitivity-strip">
+                {["High", "Medium", "Low", "Not detected"].map((level, index) => {
+                  const count = loginPages.filter((page) => page.sensitivity === level).length;
+                  const share = (100 * count) / loginPages.length;
+                  return (
+                    count > 0 && (
+                      <Link
+                        key={level}
+                        style={{
+                          width: share + "%",
+                          background: ["#dc2626", "#b45309", "#0f766e", "#64748b"][index],
+                        }}
+                        to={targetHref({ sensitivity: level, loginPages: "present" })}
+                        aria-label={level + " " + percent(count, loginPages.length)}
+                      >
+                        {share >= 14 && level}
+                      </Link>
+                    )
+                  );
+                })}
+              </div>
+            )}
             {["High", "Medium", "Low", "Not detected"].map((level) => {
               const count = loginPages.filter((p) => (p.sensitivity || "Not detected") === level).length;
               return (
@@ -405,7 +597,9 @@ export function AuditOverview() {
                 >
                   <Flex justify="space-between">
                     <span>{level}</span>
-                    <strong>{count}</strong>
+                    <strong>
+                      {count} ({percent(count, loginPages.length)})
+                    </strong>
                   </Flex>
                   <Progress
                     size="small"
@@ -418,12 +612,15 @@ export function AuditOverview() {
           </Card>
         </Col>
         <Col xs={24} lg={8}>
-          <Card title="Audit queue">
-            {["queued", "running", "done"].map((s) => (
+          <Card title="Audits by State">
+            {["done", "running", "queued"].map((s) => (
               <Link className="audit-chart-link" key={s} to={jobHref(s)}>
                 <Flex justify="space-between">
                   <span>{s}</span>
-                  <strong>{jobs.filter((j) => j.stage === s).length}</strong>
+                  <strong>
+                    {jobs.filter((j) => j.stage === s).length} (
+                    {percent(jobs.filter((j) => j.stage === s).length, jobs.length)})
+                  </strong>
                 </Flex>
                 <Progress
                   size="small"
@@ -435,138 +632,185 @@ export function AuditOverview() {
           </Card>
         </Col>
       </Row>
-      <Card title="Latest valid credentials">
+      <Card
+        title="Latest valid credentials"
+        extra={<Link to={recordHref("valid")}>View all valid ({totals("valid")}) &#8599;</Link>}
+      >
+        <Typography.Text type="secondary">
+          Showing {latest.length} of {totals("valid")} valid records
+        </Typography.Text>
         <DetailTable
           size="small"
           pagination={false}
           scroll={{ x: 950 }}
           rowKey="id"
           dataSource={latest}
+          locale={{ emptyText: "No valid credentials match the current filter." }}
           columns={[
             { title: "Target", render: (_, r) => <TargetLink domain={r.target} /> },
-            { title: "Login URL", dataIndex: "url" },
+            {
+              title: "Login URL",
+              dataIndex: "url",
+              render: (url: string) => (
+                <span className="audit-truncate" title={url}>
+                  {url}
+                </span>
+              ),
+            },
             { title: "Sensitivity", dataIndex: "sensitivity" },
-            { title: "Username", dataIndex: "username" },
+            {
+              title: "Username",
+              render: (_, row) =>
+                row.username ? <CopyValue label="Sample username" value={row.username} /> : "\u2014",
+            },
             { title: "Password", render: (_, r) => <SamplePassword record={r} /> },
             {
               title: "Screenshots",
               render: (_, r) => <Screenshots job={jobs.find((j) => j.loginPage === r.url)} />,
             },
             {
-              title: "Validated at",
-              render: (_, r) => r.validatedAt && new Date(r.validatedAt).toLocaleString(),
+              title: "Validated At",
+              render: (_, r) => auditTimestamp(r.validatedAt ?? r.discoveredAt),
             },
           ]}
         />
       </Card>
-      <Card title="Target rankings">
-        <Tabs
-          items={(
-            [
-              ["valid", "Valid credentials"],
-              ["records", "Credential records"],
-              ["pages", "Login pages and subdomains"],
-            ] as const
-          ).map(([key, label]) => ({
-            key,
-            label,
-            children: (
-              <Table
-                rowKey="domain"
-                size="small"
-                pagination={false}
-                dataSource={targetMetrics
-                  .filter((t) => t[key] > 0)
-                  .sort((a, b) => b[key] - a[key] || a.domain.localeCompare(b.domain))
-                  .slice(0, 10)}
-                columns={[
-                  { title: "Target", render: (_, t) => <TargetLink domain={t.domain} /> },
-                  {
-                    title: key === "pages" ? "Login pages" : label,
-                    render: (_, t) =>
-                      key === "pages" ? (
-                        t.pages
-                      ) : (
-                        <Link to={recordHref(key === "valid" ? "valid" : "", { target: t.domain })}>
-                          {t[key]}
+      <Row gutter={[16, 16]}>
+        {(
+          [
+            ["records", "Top Targets by Credential Records"],
+            ["valid", "Top Targets by Valid Credentials"],
+            ["pages", "Top Targets by Login Pages"],
+          ] as const
+        ).map(([key, label]) => {
+          const rankSource =
+            live && key !== "pages"
+              ? ((key === "records" ? metrics?.top_records : metrics?.top_valid) ?? []).map((row) => ({
+                  ...row,
+                  pages: 0,
+                  subdomains: 0,
+                }))
+              : targetMetrics;
+          const ranked = rankSource
+            .filter((t) => t[key] > 0)
+            .sort(
+              (a, b) =>
+                b[key] - a[key] ||
+                (key === "valid"
+                  ? b.valid / (b.checked || 1) - a.valid / (a.checked || 1)
+                  : key === "pages"
+                    ? b.subdomains - a.subdomains
+                    : 0) ||
+                a.domain.localeCompare(b.domain),
+            )
+            .slice(0, 10);
+          return (
+            <Col key={key} xs={24} xl={8}>
+              <Card title={label}>
+                {!ranked.length && <span>No matching targets.</span>}
+                {ranked.map((row) => (
+                  <Link
+                    className="audit-chart-link"
+                    key={row.domain}
+                    to={
+                      key === "pages"
+                        ? paths.app.targets.path + "/" + encodeURIComponent(row.domain)
+                        : recordHref(key === "valid" ? "valid" : "", { target: row.domain })
+                    }
+                  >
+                    <Flex wrap="wrap" justify="space-between" gap={8}>
+                      <span>{row.domain}</span>
+                      <span>
+                        {key === "pages"
+                          ? row.pages + " login / " + row.subdomains + " sub"
+                          : key === "valid"
+                            ? row.valid + " valid / " + row.checked + " checked"
+                            : row.records + " records"}
+                      </span>
+                    </Flex>
+                    <Progress size="small" percent={(100 * row[key]) / ranked[0][key]} showInfo={false} />
+                  </Link>
+                ))}
+              </Card>
+            </Col>
+          );
+        })}
+      </Row>
+      <Card title="Top Technologies by Usage (Grouped by Category)">
+        {!techs.length && <Typography.Text>No enriched technologies in current filter.</Typography.Text>}
+        <Flex vertical gap={16}>
+          {categories.map(([category, info]) => {
+            const members = techs.filter((tech) => tech.category === category);
+            return (
+              <Flex key={category} vertical gap={8}>
+                <Link to={targetHref({ category })}>
+                  <strong>{category}</strong> &middot; {info.domains.size} targets &middot; {members.length}{" "}
+                  tech
+                </Link>
+                <Space wrap>
+                  {members.map((tech) => {
+                    const rows = techVersions(tech.name, category);
+                    const versions = [...new Set(rows.map((row) => row.version))]
+                      .map((version) => {
+                        const matches = rows.filter((row) => row.version === version);
+                        return {
+                          version,
+                          targets: new Set(matches.map((row) => row.domain)).size,
+                          usage: matches.reduce((sum, row) => sum + row.count, 0),
+                        };
+                      })
+                      .sort(
+                        (a, b) =>
+                          b.targets - a.targets || b.usage - a.usage || b.version.localeCompare(a.version),
+                      );
+                    return (
+                      <Detail
+                        key={tech.name}
+                        label={
+                          <span title={tech.domains.size + " targets, " + versions.length + " versions"}>
+                            {tech.name} ({tech.domains.size})
+                          </span>
+                        }
+                        title={tech.name}
+                      >
+                        <Tag>{category}</Tag>
+                        <Typography.Paragraph>
+                          Version distribution sorted by target count &middot; {tech.domains.size} targets
+                          &middot; &times;{tech.usage} detections
+                        </Typography.Paragraph>
+                        <Flex vertical gap={12} className="audit-queue-tree">
+                          {versions.map((version, index) => (
+                            <Flex key={version.version} vertical gap={4}>
+                              <Typography.Text strong>
+                                {index + 1}.{" "}
+                                {version.version === "Unspecified" ? "Version not detected" : version.version}
+                              </Typography.Text>
+                              <Typography.Text type="secondary">
+                                {version.targets} targets &middot; &times;{version.usage} detections
+                              </Typography.Text>
+                              <Progress
+                                size="small"
+                                percent={Math.round((100 * version.targets) / tech.domains.size)}
+                              />
+                              <Link
+                                to={targetHref({ category, technology: tech.name, version: version.version })}
+                              >
+                                Filter Targets &#8599;
+                              </Link>
+                            </Flex>
+                          ))}
+                        </Flex>
+                        <Link to={targetHref({ category, technology: tech.name })}>
+                          Go to Target List ({tech.domains.size} targets) &#8599;
                         </Link>
-                      ),
-                  },
-                  ...(key === "valid"
-                    ? [
-                        { title: "Checked", dataIndex: "checked" },
-                        {
-                          title: "Valid rate",
-                          render: (_: unknown, t: (typeof targetMetrics)[number]) =>
-                            Math.round((100 * t.valid) / (t.checked || 1)) + "%",
-                        },
-                      ]
-                    : []),
-                  ...(key === "pages" ? [{ title: "Subdomains", dataIndex: "subdomains" }] : []),
-                ]}
-              />
-            ),
-          }))}
-        />
-      </Card>
-      <Card title="Technologies by usage">
-        <Collapse
-          items={categories.map((category) => ({
-            key: category,
-            label: category + " (" + techs.filter((t) => t.category === category).length + " technologies)",
-            children: (
-              <Table
-                size="small"
-                scroll={{ x: 460 }}
-                rowKey={(t) => t.category + "::" + t.name}
-                dataSource={techs.filter((t) => t.category === category)}
-                pagination={false}
-                columns={[
-                  {
-                    title: "Category",
-                    dataIndex: "category",
-                    render: (_, t) => <Link to={targetHref({ category: t.category })}>{t.category}</Link>,
-                  },
-                  {
-                    title: "Technology",
-                    dataIndex: "name",
-                    render: (_, t) => (
-                      <Detail label={t.name} title={t.category + " / " + t.name}>
-                        <Table
-                          rowKey="version"
-                          pagination={false}
-                          dataSource={Array.from(
-                            new Set(techVersions(t.name, t.category).map((v) => v.version)),
-                          ).map((version) => ({
-                            version,
-                            rows: techVersions(t.name, t.category).filter((x) => x.version === version),
-                          }))}
-                          columns={[
-                            { title: "Version", dataIndex: "version" },
-                            { title: "Usage", render: (_, v) => v.rows.reduce((sum, r) => sum + r.count, 0) },
-                            {
-                              title: "Targets",
-                              render: (_, v) => (
-                                <Link to={targetHref({ technology: t.name, version: v.version })}>
-                                  {new Set(v.rows.map((x) => x.domain)).size}
-                                </Link>
-                              ),
-                            },
-                          ]}
-                        />
-                        <Link to={targetHref({ technology: t.name })}>View matching targets</Link>
                       </Detail>
-                    ),
-                  },
-                  {
-                    title: "Targets",
-                    render: (_, t) => <Link to={targetHref({ technology: t.name })}>{t.domains.size}</Link>,
-                  },
-                ]}
-              />
-            ),
-          }))}
-        />
+                    );
+                  })}
+                </Space>
+              </Flex>
+            );
+          })}
+        </Flex>
       </Card>
     </Flex>
   );

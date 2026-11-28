@@ -1,4 +1,5 @@
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import { useEffect } from "react";
 
 import { paths } from "@/config/paths";
 import { ProtectedRoute } from "@/lib/protected-route";
@@ -51,5 +52,28 @@ const createAppRouter = () =>
 const router = createAppRouter();
 
 export function AppRouter() {
+  useEffect(() => {
+    const redirectAuditHash = () => {
+      const [view, search] = window.location.hash.slice(1).split(/\?(.*)/s, 2);
+      const route =
+        {
+          overview: paths.app.audit.path,
+          targets: paths.app.targets.path,
+          records: paths.app.records.path,
+          audits: paths.app.audits.path,
+        }[view] ?? (view.startsWith("target/") ? paths.app.targets.path + "/" + view.slice(7) : null);
+      if (route) void router.navigate(route + (search ? "?" + search : ""), { replace: true });
+      else if (
+        view &&
+        window.location.pathname.startsWith(paths.app.audit.path) &&
+        view !== "main-content" &&
+        !document.getElementById(view)
+      )
+        void router.navigate(paths.app.targets.path, { replace: true });
+    };
+    redirectAuditHash();
+    window.addEventListener("hashchange", redirectAuditHash);
+    return () => window.removeEventListener("hashchange", redirectAuditHash);
+  }, []);
   return <RouterProvider router={router} />;
 }

@@ -35,6 +35,16 @@ function lastParams(): Record<string, unknown> {
   return (apiGet.mock.calls.at(-1)![1] as { params: Record<string, unknown> }).params;
 }
 
+it("keeps unavailable upload actions visible with explanations", async () => {
+  apiGet.mockReset().mockResolvedValue(pageOf([upload({ state: "read_done", is_editable: false })]));
+  renderWithProviders(<UploadsTable />);
+  expect(await screen.findByRole("columnheader", { name: "Actions" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /Resume/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Edit/ })).toBeDisabled();
+  await userEvent.hover(screen.getByLabelText("The file has finished uploading."));
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("The file has finished uploading.");
+});
+
 it("refreshes Reader status then only the current history query without resetting filters", async () => {
   apiGet.mockReset().mockResolvedValue(pageOf([upload()]));
   let finish!: (value: unknown) => void;

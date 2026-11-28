@@ -20,7 +20,6 @@ import {
   useGridQuery,
   type GridFilters,
 } from "@/lib/use-grid-query";
-import { VisuallyHidden } from "@/components/ui/visually-hidden";
 import { describeError } from "@/lib/api-error";
 import type { Upload, UploadState } from "@/types/api";
 import { formatBytes, formatDate } from "@/utils/format";
@@ -311,7 +310,7 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
       width: 140,
     },
     {
-      title: <VisuallyHidden>Actions</VisuallyHidden>,
+      title: "Actions",
       key: "actions",
       width: 190,
       render: (_, upload) => (
@@ -389,7 +388,21 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
           }
         />
         {advancedOpen && (
-          <Flex className="advanced-filters" vertical gap={12}>
+          <Flex
+            className="advanced-filters"
+            vertical
+            gap={12}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                event.target instanceof HTMLElement &&
+                event.target.getAttribute("role") === "slider"
+              ) {
+                event.preventDefault();
+                applyFilters();
+              }
+            }}
+          >
             <Flex className="advanced-filter-row" gap={12} align="center">
               <Typography.Text type="secondary" style={{ width: 70, fontSize: 13 }}>
                 Size (MB)
@@ -428,6 +441,9 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
                 {draft.priorityMax === null && " (max)"}
               </Typography.Text>
             </Flex>
+            <Button type="primary" onClick={applyFilters} style={{ alignSelf: "flex-end" }}>
+              Apply filters
+            </Button>
           </Flex>
         )}
       </Flex>
@@ -479,21 +495,44 @@ interface RowActionsProps {
 }
 
 function RowActions({ upload, job, onResume, onEdit }: RowActionsProps) {
-  const canResume = (upload.state === "paused" || upload.state === "uploading") && !isRunning(job);
+  const running = isRunning(job);
+  const canResume = (upload.state === "paused" || upload.state === "uploading") && !running;
+  const resumeHint = canResume
+    ? "Pick the same file again to continue."
+    : running
+      ? "This file is already uploading in this browser."
+      : upload.state === "expired"
+        ? "This upload expired. Upload the file again to continue."
+        : "The file has finished uploading.";
+  const editHint = upload.is_editable
+    ? "Edit this file's name, tags, or priority."
+    : upload.state === "expired"
+      ? "Expired uploads cannot be edited."
+      : "Editing is locked after the reader receives the file.";
   return (
-    <Space>
-      {canResume && (
-        <Tooltip title="Pick the same file again to continue">
-          <Button size="small" icon={<PlayCircleOutlined />} onClick={onResume}>
+    <Space wrap size={4}>
+      <Tooltip title={resumeHint} trigger={["hover", "focus"]}>
+        <span
+          className="upload-action-trigger"
+          tabIndex={canResume ? undefined : 0}
+          aria-label={canResume ? undefined : resumeHint}
+        >
+          <Button size="small" icon={<PlayCircleOutlined />} disabled={!canResume} onClick={onResume}>
             Resume
           </Button>
-        </Tooltip>
-      )}
-      {upload.is_editable && (
-        <Button size="small" icon={<EditOutlined />} onClick={onEdit}>
-          Edit
-        </Button>
-      )}
+        </span>
+      </Tooltip>
+      <Tooltip title={editHint} trigger={["hover", "focus"]}>
+        <span
+          className="upload-action-trigger"
+          tabIndex={upload.is_editable ? undefined : 0}
+          aria-label={upload.is_editable ? undefined : editHint}
+        >
+          <Button size="small" icon={<EditOutlined />} disabled={!upload.is_editable} onClick={onEdit}>
+            Edit
+          </Button>
+        </span>
+      </Tooltip>
     </Space>
   );
 }

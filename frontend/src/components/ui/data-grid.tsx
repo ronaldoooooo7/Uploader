@@ -1,10 +1,11 @@
 import { ClearOutlined, SearchOutlined } from "@ant-design/icons";
-import { Button, DatePicker, Flex, Input, Select, Table } from "antd";
+import { Button, DatePicker, Flex, Input, Select } from "antd";
 import type { TableProps } from "antd";
 import dayjs from "dayjs";
 import type { ReactNode } from "react";
 
 import { DEFAULT_GRID_ORDERING, type GridFilters, type useGridQuery } from "@/lib/use-grid-query";
+import { ResponsiveTable } from "./responsive-table";
 
 const DAY = "YYYY-MM-DD";
 
@@ -126,7 +127,7 @@ export function DataGrid<T extends { id: string | number }>({
     else if (column) grid.sort((result.order === "descend" ? "-" : "") + (sortKeys[column] ?? column));
   };
   return (
-    <Table<T>
+    <ResponsiveTable<T>
       rowKey="id"
       showSorterTooltip={false}
       size="middle"

@@ -1,30 +1,34 @@
 import { DetailTable } from "./audit-grid";
 import {
   Segmented,
-  App,
+  Alert,
+  AutoComplete,
   Button,
   Checkbox,
   Collapse,
   Input,
-  Select,
   Card,
   Descriptions,
   Flex,
-  Image,
+  Modal,
+  Popover,
+  Progress,
+  Row,
+  Col,
   Space,
+  Statistic,
   Tag,
   Typography,
 } from "antd";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api } from "@/lib/api-client";
 import { paths } from "@/config/paths";
 import { AuditGrid, Detail, FilterSelect, Status, TargetLink } from "./audit-grid";
 import {
+  auditTimestamp,
+  countryLabel,
   href,
-  inPeriod,
-  processingTime,
-  stageAt,
+  matchCount,
   type Target,
   type Job,
   type SampleRecord,
@@ -32,16 +36,70 @@ import {
 
 import { Comments, CopyValues, ProfileEditor, QueueDialog, SubdomainEditor } from "./audit-dialogs";
 import { useAuditSample } from "./use-audit-sample";
+import { useAuditPage, useAuditRecords, useAuditTarget } from "./api/get-console";
+import { CopyValue } from "./copy-value";
 function recordLink(target: string, status = "", url = "") {
   return href(paths.app.records.path, { target, status, url });
 }
 const levels = ["High", "Medium", "Low", "Not detected"];
 const unique = (a: string[]) => [...new Set(a)];
-const date = (v: string | null) => (v ? new Date(v).toLocaleString() : "");
+const sensitivityCounts = (target: Target) =>
+  levels.map(
+    (level) =>
+      target.subdomains.filter((sub) => sub.loginPage && (sub.sensitivity || "Not detected") === level)
+        .length,
+  );
+const sensitivityScore = (target: Target) =>
+  sensitivityCounts(target).reduce((score, count, i) => score + count * [100000, 1000, 10, 1][i], 0);
+function matchesSensitivity(target: Target, term: string) {
+  const aliases = [
+    ["high", "h"],
+    ["medium", "med", "m"],
+    ["low", "l"],
+    ["not detected", "nd", "n/d", "not_detected", "unknown"],
+  ];
+  const counts = sensitivityCounts(target);
+  return term.split(",").every((condition) => {
+    const match = /^\s*([a-z_ /]+)(.*)$/i.exec(condition.trim());
+    if (!match) return false;
+    const index = aliases.findIndex((names) => names.includes(match[1].trim()));
+    return index >= 0 && (match[2] ? matchCount(counts[index], match[2]) : counts[index] > 0);
+  });
+}
+const date = auditTimestamp;
+function Nationality({ value }: { value: string | null }) {
+  if (!value) return <span>&mdash;</span>;
+  const label = countryLabel(value);
+  const flag =
+    label === value
+      ? ""
+      : String.fromCodePoint(
+          ...[...value.trim().toUpperCase()].map((letter) => 0x1f1e6 + letter.charCodeAt(0) - 65),
+        );
+  return (
+    <span title={label}>
+      {flag && <span aria-hidden="true">{flag} </span>}
+      <Typography.Text code>{value}</Typography.Text>
+    </span>
+  );
+}
+const stageOrder: Record<string, number> = { running: 0, queued: 1, done: 2 };
+function auditDate(value: string | null) {
+  if (!value) return "\u2014";
+  const timestamp = new Date(value);
+  if (Number.isNaN(timestamp.getTime())) return "\u2014";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return (
+    <time dateTime={value} title={timestamp.toLocaleString()}>
+      {timestamp.getFullYear()}-{pad(timestamp.getMonth() + 1)}-{pad(timestamp.getDate())}{" "}
+      {pad(timestamp.getHours())}:{pad(timestamp.getMinutes())}
+    </time>
+  );
+}
 function Values({ values, title }: { values: string[]; title: string }) {
   const [search, setSearch] = useState("");
   return values.length ? (
-    <Detail label={values.length} title={title}>
+    <Detail label={<CellPreview values={values} />} title={title} buttonClassName="audit-preview-button">
       <Input.Search
         aria-label={"Search " + title}
         value={search}
@@ -59,514 +117,928 @@ function Values({ values, title }: { values: string[]; title: string }) {
       <CopyValues values={values} />
     </Detail>
   ) : (
-    0
+    <span>&mdash;</span>
+  );
+}
+function CellPreview({ values }: { values: string[] }) {
+  const preview = values.slice(0, 2).join(", ");
+  const clipped = values.length > 2 || preview.length > 26;
+  return (
+    <span className="audit-cell-preview" title={values.join(", ")}>
+      <span className="audit-cell-preview-text">
+        {preview}
+        {values.length > 2 && " \u2026"}
+      </span>
+      {clipped && <Tag>{values.length}</Tag>}
+    </span>
   );
 }
 export function TargetList() {
-  const { targets, records } = useAuditSample().data;
+  const { targets, source } = useAuditSample().data;
   const [params, setParams] = useSearchParams();
   const scoped = params.get("loginPages") !== "all";
-  const [keys, setKeys] = useState<React.Key[]>([]);
-  const rows = targets.filter(
-    (t) =>
-      (!params.get("business") || t.business === params.get("business")) &&
-      (!scoped ||
-        t.subdomains.some(
-          (s) => s.loginPage && (!params.get("sensitivity") || s.sensitivity === params.get("sensitivity")),
-        )) &&
-      (!params.getAll("category").length ||
-        t.technologies.some((tech) => params.getAll("category").includes(tech.category))) &&
-      (!params.get("technology") ||
-        t.technologies.some(
-          (tech) =>
-            tech.name === params.get("technology") &&
-            (!params.get("version") || (tech.version || "Unspecified") === params.get("version")),
-        )) &&
-      (!params.get("target") || t.domain === params.get("target")) &&
-      (!params.get("sensitivity") ||
-        t.subdomains.some((s) => (s.sensitivity || "Not detected") === params.get("sensitivity"))),
-  );
+  const page = useAuditPage<Target>("targets", params, true, 10);
+  const recordCount = (target: Target) => target.recordCount ?? 0;
+  const [selected, setSelected] = useState<Target[]>([]);
   return (
-    <AuditGrid<Target>
-      title="Target inventory"
-      initialSort={["Records", "descend"]}
-      extraFields={[
-        {
-          title: "Technology categories",
-          value: (t) => unique(t.technologies.map((v) => v.category)).join(", "),
-        },
-        ...levels.map((level) => ({
-          title: "Sensitivity " + level.toLowerCase().replace(" ", "_"),
-          value: (t: Target) =>
-            t.subdomains.filter((s) => (s.sensitivity ?? "Not detected") === level).length,
-        })),
-      ]}
-      rows={rows}
-      rowKey={(t) => t.domain}
-      selection={{ selectedRowKeys: keys, preserveSelectedRowKeys: true, onChange: setKeys }}
-      extra={
-        <Space wrap>
-          {keys.length > 0 && <Button onClick={() => setKeys([])}>Clear selection ({keys.length})</Button>}
-          <QueueDialog targets={targets.filter((t) => keys.includes(t.domain))} />
-        </Space>
-      }
-      filters={
-        <>
-          <FilterSelect label="Business" name="business" values={targets.map((t) => t.business ?? "")} />
-          {params.get("target") && <Tag>{params.get("target")}</Tag>}
-          <Checkbox
-            checked={scoped}
-            onChange={(e) =>
-              setParams((p) => {
-                p.set("loginPages", e.target.checked ? "present" : "all");
-                return p;
-              })
-            }
-          >
-            With login pages only
-          </Checkbox>
-          <CategoryFilter targets={targets} />
-          <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />
-          <FilterSelect
-            label="Technology"
-            name="technology"
-            values={targets.flatMap((t) => t.technologies.map((v) => v.name))}
-          />
-        </>
-      }
-      fields={[
-        {
-          title: "Target (domain)",
-          value: (t) => t.domain,
-          render: (t) => <TargetLink domain={t.domain} />,
-          width: 210,
-        },
-        {
-          title: "Records",
-          value: (t) => records.filter((r) => r.target === t.domain).length,
-          render: (t) => (
-            <Link to={recordLink(t.domain)}>{records.filter((r) => r.target === t.domain).length}</Link>
-          ),
-          width: 100,
-        },
-        {
-          title: "Sensitivity",
-          value: (t) => unique(t.subdomains.map((s) => s.sensitivity || "Not detected")).join(", "),
-          render: (t) => (
-            <Space wrap>
-              {unique(t.subdomains.map((s) => s.sensitivity || "Not detected")).map((v) => (
-                <Status
-                  key={v}
-                  value={v}
-                  count={
-                    t.subdomains.filter((s) => s.loginPage && (s.sensitivity || "Not detected") === v).length
-                  }
-                />
-              ))}
-            </Space>
-          ),
-        },
-        { title: "Business", value: (t) => t.business ?? "" },
-        {
-          title: "Subdomains",
-          value: (t) => t.subdomains.map((s) => s.subdomain).join(", "),
-          render: (t) => <Values values={t.subdomains.map((s) => s.subdomain)} title="Subdomains" />,
-        },
-        {
-          title: "Login pages",
-          value: (t) => t.loginPages.filter(Boolean).join(", "),
-          render: (t) => <Values values={t.loginPages.filter((x): x is string => !!x)} title="Login pages" />,
-        },
-        {
-          title: "Technologies",
-          value: (t) => t.technologies.map((x) => x.name).join(", "),
-          render: (t) => <TechGroups target={t} />,
-        },
-        { title: "Nationality", value: (t) => t.nationality ?? "" },
-        { title: "Language", value: (t) => t.language ?? "" },
-        { title: "Suffix", value: (t) => t.suffix },
-      ]}
-    />
+    <>
+      {page.isError && (
+        <Alert
+          type="error"
+          title="Could not load targets"
+          action={<Button onClick={() => void page.refetch()}>Retry</Button>}
+        />
+      )}
+      <AuditGrid<Target>
+        title="Target inventory"
+        initialRuleField="Business"
+        searchPlaceholder="Search target / domain name&hellip;"
+        emptyText="No targets match your search"
+        initialSort={["Record Count", "descend"]}
+        extraFields={[
+          {
+            title: "Technology categories",
+            value: (t) => unique(t.technologies.map((v) => v.category)).join(", "),
+          },
+          ...levels.map((level) => ({
+            title: "Sensitivity " + level.toLowerCase().replace(" ", "_"),
+            value: (t: Target) =>
+              t.subdomains.filter((s) => (s.sensitivity ?? "Not detected") === level).length,
+          })),
+        ]}
+        rows={page.data?.results ?? []}
+        remote={{
+          total: page.data?.count ?? 0,
+          elapsedMs: page.data?.elapsedMs,
+          loading: page.isFetching,
+          ordering: {
+            "Target (domain)": "domain",
+            ...(source === "sample" ? { "Record Count": "record_count" } : {}),
+            Sensitivity: "sensitivity_score",
+            Business: "business",
+            Nationality: "nationality",
+            Language: "language",
+            Suffix: "suffix",
+            Subdomains: "first_subdomain",
+            "Login pages": "first_login_page",
+            Technologies: "technologies__0__name",
+          },
+        }}
+        rowKey={(t) => t.domain}
+        selection={{
+          selectedRowKeys: selected.map((target) => target.domain),
+          preserveSelectedRowKeys: true,
+          onChange: (_, rows) => setSelected(rows),
+        }}
+        extra={
+          <Space wrap>
+            <QueueDialog targets={selected} label={"Send to Audit Queue (" + selected.length + ")"} />
+          </Space>
+        }
+        filters={
+          <>
+            {selected.length > 0 && (
+              <Space wrap>
+                <span>
+                  {selected.length} {selected.length === 1 ? "target" : "targets"} selected for audit
+                </span>
+                <Button onClick={() => setSelected([])}>Clear selection</Button>
+                <QueueDialog targets={selected} label="Queue Selected for Audit" />
+              </Space>
+            )}
+            <FilterSelect label="Business" name="business" values={targets.map((t) => t.business ?? "")} />
+            {params.get("target") && <Tag>{params.get("target")}</Tag>}
+            <Checkbox
+              checked={scoped}
+              onChange={(e) =>
+                setParams((p) => {
+                  p.set("loginPages", e.target.checked ? "present" : "all");
+                  p.delete("page");
+                  return p;
+                })
+              }
+            >
+              Has login page{" "}
+              <Tag>
+                {scoped
+                  ? targets.filter((target) => target.loginPages.length).length + "/" + targets.length
+                  : "All " + targets.length}
+              </Tag>
+            </Checkbox>
+            <CategoryFilter targets={targets} />
+            <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />
+            <FilterSelect
+              label="Technology"
+              name="technology"
+              values={targets.flatMap((t) => t.technologies.map((v) => v.name))}
+            />
+          </>
+        }
+        fields={[
+          {
+            title: "Target (domain)",
+            value: (t) => t.domain,
+            render: (t) => <TargetLink domain={t.domain} />,
+            width: 210,
+          },
+          {
+            title: "Record Count",
+            value: recordCount,
+            match: (t, term) => matchCount(recordCount(t), term),
+            render: (t) => (
+              <Link to={recordLink(t.domain)}>
+                {t.recordCount == null ? "View records" : recordCount(t) + " records"} &rarr;
+              </Link>
+            ),
+            width: 140,
+          },
+          {
+            title: "Sensitivity",
+            value: (t) => unique(t.subdomains.map((s) => s.sensitivity || "Not detected")).join(", "),
+            match: matchesSensitivity,
+            compare: (a, b) => sensitivityScore(a) - sensitivityScore(b),
+            render: (t) => (
+              <Space wrap>
+                {sensitivityCounts(t).map((count, index) => (
+                  <Tag
+                    key={levels[index]}
+                    title={levels[index] + ": " + count}
+                    color={count ? ["red", "gold", "cyan", "default"][index] : undefined}
+                  >
+                    {["High", "Med", "Low", "N/D"][index]} {count}
+                  </Tag>
+                ))}
+              </Space>
+            ),
+          },
+          { title: "Business", value: (t) => t.business ?? "", render: (t) => t.business || "Not enriched" },
+          {
+            title: "Subdomains",
+            value: (t) => t.subdomains.map((s) => s.subdomain).join(", "),
+            render: (t) => <Values values={t.subdomains.map((s) => s.subdomain)} title="Subdomains" />,
+          },
+          {
+            title: "Login pages",
+            value: (t) => t.loginPages.filter(Boolean).join(", "),
+            render: (t) => (
+              <Values values={t.loginPages.filter((x): x is string => !!x)} title="Login pages" />
+            ),
+          },
+          {
+            title: "Technologies",
+            value: (t) => t.technologies.map((x) => x.name).join(", "),
+            render: (t) => (t.technologies.length ? <TechGroups target={t} preview /> : "\u2014"),
+          },
+          {
+            title: "Nationality",
+            value: (t) => t.nationality ?? "",
+            render: (t) => <Nationality value={t.nationality} />,
+          },
+          { title: "Language", value: (t) => t.language ?? "", render: (t) => t.language || "\u2014" },
+          {
+            title: "Suffix",
+            value: (t) => t.suffix,
+            render: (t) => (t.suffix ? <Tag>{t.suffix}</Tag> : "\u2014"),
+          },
+        ]}
+      />
+    </>
   );
 }
 export function SamplePassword({ record }: { record: SampleRecord }) {
-  const { message } = App.useApp();
-  const [pending, setPending] = useState(false);
-  const [show, set] = useState(false);
-  return (
-    <Space>
-      {show ? (
-        <Typography.Text code copyable>
-          {record.password}
-        </Typography.Text>
-      ) : (
-        <span aria-label="Masked sample password">{"\u2022".repeat(8)}</span>
-      )}
-      <Button
-        size="small"
-        loading={pending}
-        onClick={async () => {
-          if (show) {
-            set(false);
-            return;
-          }
-          setPending(true);
-          try {
-            await api.post("/audit/sample/reveals/", {
-              sample_id: record.id,
-              target: record.target,
-              login_page: record.url,
-            });
-            set(true);
-          } catch {
-            message.error("Could not record the reveal. Try again.");
-          } finally {
-            setPending(false);
-          }
-        }}
-      >
-        {show ? "Hide" : "Reveal"}
-      </Button>
-    </Space>
-  );
+  if (!record.password) return <span aria-label="Password unavailable">&mdash;</span>;
+  return <CopyValue label="Sample password" value={record.password} />;
 }
+
 export function RecordList() {
-  const { targets, records } = useAuditSample().data;
-  const [p] = useSearchParams();
-  const [enrich, setEnrich] = useState(false);
+  const { targets, source } = useAuditSample().data;
+  const [p, setParams] = useSearchParams();
   const enrichedKeys = ["business", "company", "nationality", "language"] as const;
-  const allowed = new Set(
-    targets
-      .filter(
-        (t) =>
-          enrichedKeys.every((k) => !p.get(k) || t[k]?.toLowerCase().includes(p.get(k)!.toLowerCase())) &&
-          (!p.getAll("category").length ||
-            t.technologies.some((tech) => p.getAll("category").includes(tech.category))) &&
-          t.loginPages.concat("").some((url) => regexMatch(url ?? "", p.get("loginRegex"))),
-      )
-      .map((t) => t.domain),
-  );
-  const rows = records.filter(
-    (r) =>
-      allowed.has(r.target) &&
-      inPeriod(
-        p.get("dateField") === "validated" ? r.validatedAt : r.discoveredAt,
-        p.get("from"),
-        p.get("until"),
-      ) &&
-      (p.get("status") === "checked"
-        ? r.status !== "untried"
-        : !p.get("status") || r.status === p.get("status")) &&
-      ["target", "sensitivity", "url", "subdomain"].every(
-        (key) => !p.get(key) || r[key as keyof SampleRecord] === p.get(key),
-      ),
-  );
+  const remote = useAuditRecords(p, true, source);
+  const status = p.get("status") || "all";
   return (
-    <AuditGrid<SampleRecord>
-      title="Credential records"
-      initialSort={["Target (domain)", "ascend"]}
-      pageSize={20}
-      extraFields={[
-        ...enrichedKeys.map((k) => ({
-          title: k[0].toUpperCase() + k.slice(1),
-          value: (r: SampleRecord) => targets.find((t) => t.domain === r.target)?.[k] ?? "",
-        })),
-        {
-          title: "Technology categories",
-          value: (r) =>
-            unique(
-              targets.find((t) => t.domain === r.target)?.technologies.map((t) => t.category) ?? [],
-            ).join(", "),
-        },
-        {
-          title: "Login pages",
-          value: (r) =>
-            targets
-              .find((t) => t.domain === r.target)
-              ?.loginPages.filter(Boolean)
-              .join(", ") ?? "",
-        },
-      ]}
-      rows={rows}
-      rowKey={(r) => r.id}
-      filters={
-        <>
-          <FilterSelect label="Target" name="target" values={targets.map((t) => t.domain)} />
-          <FilterSelect label="Status" name="status" values={["valid", "invalid", "untried", "checked"]} />
-          <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />
-          <Button onClick={() => setEnrich(!enrich)} aria-expanded={enrich}>
-            Enrichment filters
-          </Button>
-          {(enrich || enrichedKeys.some((k) => p.has(k)) || p.has("category") || p.has("loginRegex")) && (
-            <>
-              {enrichedKeys.map((k) => (
-                <FilterSelect
-                  key={k}
-                  label={k[0].toUpperCase() + k.slice(1)}
-                  name={k}
-                  values={targets.map((t) => t[k] ?? "")}
-                />
+    <>
+      {remote.isError && (
+        <Alert
+          type="error"
+          title="Could not load credential records"
+          action={<Button onClick={() => void remote.refetch()}>Retry</Button>}
+        />
+      )}
+      <AuditGrid<SampleRecord>
+        title="Credential records"
+        advanced={source === "sample"}
+        initialRuleField="Username"
+        searchPlaceholder="Search target, url, or username&hellip;"
+        searchText={(row) => [row.target, row.url, row.username].join(" ")}
+        emptyText="No credential records found"
+        initialSort={["Target (domain)", "ascend"]}
+        remote={{
+          total: remote.data?.count ?? 0,
+          elapsedMs: remote.data?.elapsedMs,
+          loading: remote.isFetching,
+          hideColumnFilters: source === "elastic",
+          ordering: {
+            "Target (domain)": "target",
+            URL: "url",
+            Sensitivity: "sensitivity",
+            "Audit status": "status",
+            ...(source === "sample" ? { Username: "username", Password: "password" } : {}),
+          },
+        }}
+        pageSize={20}
+        extraFields={[
+          ...enrichedKeys.map((k) => ({
+            title: k[0].toUpperCase() + k.slice(1),
+            value: (r: SampleRecord) => targets.find((t) => t.domain === r.target)?.[k] ?? "",
+          })),
+          {
+            title: "Technology categories",
+            value: (r) =>
+              unique(
+                targets.find((t) => t.domain === r.target)?.technologies.map((t) => t.category) ?? [],
+              ).join(", "),
+          },
+          {
+            title: "Login pages",
+            value: (r) =>
+              targets
+                .find((t) => t.domain === r.target)
+                ?.loginPages.filter(Boolean)
+                .join(", ") ?? "",
+          },
+        ]}
+        rows={remote.data?.results ?? []}
+        rowKey={(r) => r.id}
+        filters={(draft) => (
+          <>
+            <FilterSelect label="Target" name="target" values={targets.map((t) => t.domain)} />
+            <Segmented
+              className="audit-stages"
+              aria-label="Credential status"
+              value={status}
+              options={[
+                "all",
+                "untried",
+                "checked",
+                "unchecked",
+                "valid",
+                "invalid",
+                ...(source === "elastic" ? ["unknown"] : []),
+              ].map((value) => ({
+                value,
+                label: value.charAt(0).toUpperCase() + value.slice(1),
+              }))}
+              onChange={(value) =>
+                setParams((previous) => {
+                  const next = new URLSearchParams(previous);
+                  if (value === "all") next.delete("status");
+                  else next.set("status", value);
+                  next.delete("page");
+                  return next;
+                })
+              }
+            />
+            <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />
+            {source === "sample" && (
+              <>
+                {(["business", "company"] as const).map((key) => {
+                  const label = key.charAt(0).toUpperCase() + key.slice(1);
+                  return (
+                    <label className="grid-filter-field" key={key}>
+                      <span className="grid-filter-label">{label}</span>
+                      <AutoComplete
+                        aria-label={label}
+                        placeholder={"Search " + key}
+                        value={draft.value(key)}
+                        allowClear
+                        filterOption={(term, option) =>
+                          String(option?.value ?? "")
+                            .toLowerCase()
+                            .includes(term.toLowerCase())
+                        }
+                        options={unique(targets.map((target) => target[key] ?? "").filter(Boolean))
+                          .sort()
+                          .map((value) => ({ value }))}
+                        onChange={(value) => draft.edit(key, value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" && !event.nativeEvent.isComposing) draft.apply();
+                        }}
+                      />
+                    </label>
+                  );
+                })}
+                {(["nationality", "language"] as const).map((k) => (
+                  <FilterSelect
+                    key={k}
+                    label={k[0].toUpperCase() + k.slice(1)}
+                    name={k}
+                    values={targets.map((t) => t[k] ?? "")}
+                    formatOption={k === "nationality" ? countryLabel : undefined}
+                  />
+                ))}
+                <CategoryFilter targets={targets} />
+                <label className="grid-filter-field">
+                  <span className="grid-filter-label">Login pages (regex)</span>
+                  <Input
+                    maxLength={160}
+                    value={draft.value("loginRegex")}
+                    aria-label="Login pages (regex)"
+                    onChange={(event) => draft.edit("loginRegex", event.target.value)}
+                    onPressEnter={draft.apply}
+                  />
+                </label>
+              </>
+            )}
+            {(["url", "subdomain"] as const)
+              .filter((key) => p.has(key))
+              .map((key) => (
+                <Tag
+                  key={key}
+                  closable
+                  onClose={() =>
+                    setParams((previous) => {
+                      const next = new URLSearchParams(previous);
+                      next.delete(key);
+                      next.delete("page");
+                      return next;
+                    })
+                  }
+                >
+                  {p.get(key)}
+                </Tag>
               ))}
-              <CategoryFilter targets={targets} />
-              <UrlRegex />
-            </>
-          )}
-          {p.get("url") && <Tag>{p.get("url")}</Tag>}
-          {p.get("subdomain") && <Tag>{p.get("subdomain")}</Tag>}
-          <PeriodTag />
-        </>
-      }
-      fields={[
-        { title: "Target (domain)", value: (r) => r.target, render: (r) => <TargetLink domain={r.target} /> },
-        { title: "URL", value: (r) => r.url, width: 280 },
-        {
-          title: "Sensitivity",
-          value: (r) => r.sensitivity,
-          render: (r) => <Status value={r.sensitivity} />,
-        },
-        { title: "Username", value: (r) => r.username, width: 220 },
-        {
-          title: "Password",
-          value: (r) => r.password,
-          render: (r) => <SamplePassword key={r.id} record={r} />,
-          width: 210,
-        },
-        { title: "Audit status", value: (r) => r.status, render: (r) => <Status value={r.status} /> },
-      ]}
-    />
+            <PeriodTag />
+          </>
+        )}
+        fields={[
+          {
+            title: "Target (domain)",
+            value: (r) => r.target,
+            render: (r) => <TargetLink domain={r.target} />,
+          },
+          {
+            title: "URL",
+            value: (r) => r.url,
+            width: 280,
+            render: (r) => (
+              <span title={r.url} className="audit-truncate">
+                {r.url}
+              </span>
+            ),
+          },
+          {
+            title: "Sensitivity",
+            value: (r) => r.sensitivity ?? "",
+            render: (r) => <Status value={r.sensitivity} />,
+          },
+          { title: "Username", value: (r) => r.username ?? "", width: 220 },
+          {
+            title: "Password",
+            value: () => "",
+            render: (r) => <SamplePassword key={r.id} record={r} />,
+            width: 210,
+          },
+          { title: "Audit status", value: (r) => r.status ?? "", render: (r) => <Status value={r.status} /> },
+        ]}
+      />
+    </>
   );
 }
 export function JobList({ domain }: { domain?: string }) {
   const {
-    data: { audits, records },
+    data: { audits, records, counts },
     refresh,
   } = useAuditSample();
   const [updated, setUpdated] = useState(() => new Date());
   useEffect(() => {
+    if (domain) return;
     const id = setInterval(() => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       refresh();
       setUpdated(new Date());
     }, 60000);
     return () => clearInterval(id);
-  }, [refresh]);
+  }, [domain, refresh]);
   const [p, setParams] = useSearchParams();
-  const allRows = audits.filter(
-    (j) =>
-      inPeriod(
-        p.get("dateField") === "processed" ? processingTime(j) : j.createdAt,
-        p.get("from"),
-        p.get("until"),
-      ) &&
-      (!p.get("snapshot") || stageAt(j, p.get("snapshot")!) === p.get("atStage")) &&
-      (!p.get("sensitivity") || j.sensitivity === p.get("sensitivity")) &&
-      (!domain || j.target === domain) &&
-      (!p.get("target") || j.target === p.get("target")),
-  );
-  const rows = allRows.filter((j) => !p.get("stage") || p.get("stage") === j.stage);
+  const jobParams = new URLSearchParams(p);
+  if (domain) jobParams.set("target", domain);
+  const page = useAuditPage<Job>("jobs", jobParams, true, domain ? 10 : 20);
   return (
-    <AuditGrid<Job>
-      extra={
-        <Space wrap>
-          <Typography.Text type="secondary">Updated {updated.toLocaleTimeString()}</Typography.Text>
-          <Button
-            onClick={() => {
-              refresh();
-              setUpdated(new Date());
-            }}
-          >
-            Refresh
-          </Button>
-        </Space>
-      }
-      title="Audit jobs"
-      pageSize={20}
-      initialSort={["Stage", "ascend"]}
-      rows={rows}
-      rowKey={(j) => j.id}
-      filters={
-        <>
-          {!domain && <FilterSelect label="Target" name="target" values={audits.map((j) => j.target)} />}
-          <Segmented
-            className="audit-stages"
-            aria-label="Audit stage"
-            value={p.get("stage") || "all"}
-            options={["all", "queued", "running", "done"].map((value) => ({
-              value,
-              label:
-                value +
-                " (" +
-                (value === "all" ? allRows.length : allRows.filter((j) => j.stage === value).length) +
-                ")",
-            }))}
-            onChange={(v) =>
-              setParams((n) => {
-                if (v === "all") n.delete("stage");
-                else n.set("stage", v);
-                return n;
-              })
-            }
-          />
-          <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />
-          <PeriodTag />
-          {p.get("snapshot") && (
-            <Tag>
-              {p.get("atStage")} at {date(p.get("snapshot"))}
-            </Tag>
-          )}
-        </>
-      }
-      fields={[
-        { title: "Login page", value: (j) => j.loginPage, width: 260 },
-        { title: "Target", value: (j) => j.target, render: (j) => <TargetLink domain={j.target} /> },
-        { title: "Subdomain", value: (j) => j.subdomain, width: 200 },
-        {
-          title: "Sensitivity",
-          value: (j) => j.sensitivity,
-          render: (j) => <Status value={j.sensitivity} />,
-        },
-        { title: "Stage", value: (j) => j.stage, render: (j) => <Status value={j.stage} /> },
-        { title: "Priority", value: (j) => j.priority, width: 95 },
-        { title: "Start", value: (j) => j.startedAt ?? "", render: (j) => date(j.startedAt) || "-" },
-        { title: "End", value: (j) => j.endedAt ?? "", render: (j) => date(j.endedAt) || "-" },
-        {
-          title: "Audit records",
-          value: (j) => records.filter((r) => r.url === j.loginPage).length,
-          width: 260,
-          render: (j) => <AuditBuckets job={j} />,
-        },
-        {
-          title: "Screenshots",
-          value: (j) => j.screenshots.length,
-          render: (j) => <Screenshots job={j} />,
-        },
-      ]}
-    />
-  );
-}
-function AuditBuckets({ job }: { job: Job }) {
-  const { records } = useAuditSample().data;
-  const rows = records.filter((r) => r.url === job.loginPage && r.target === job.target);
-  return (
-    <Flex wrap="wrap" gap={6}>
-      {["all", "checked", "untried", "valid", "invalid"].map((status) => {
-        const bucket = rows.filter(
-          (r) => status === "all" || (status === "checked" ? r.status !== "untried" : r.status === status),
-        );
-        return (
-          <Detail key={status} label={bucket.length + " " + status} title={job.subdomain + " / " + status}>
-            <DetailTable
-              rowKey="id"
-              size="small"
-              scroll={{ x: 710 }}
-              dataSource={bucket}
-              pagination={{ pageSize: 5, showSizeChanger: false }}
-              columns={[
-                { title: "Login URL", dataIndex: "url" },
-                { title: "Sensitivity", render: (_, r) => <Status value={r.sensitivity} /> },
-                { title: "Username", dataIndex: "username" },
-                { title: "Password", render: (_, r) => <SamplePassword record={r} /> },
-                { title: "Status", render: (_, r) => <Status value={r.status} /> },
-              ]}
+    <Flex vertical gap={16}>
+      {page.isError && (
+        <Alert
+          type="error"
+          title="Could not load audit jobs"
+          action={<Button onClick={() => void page.refetch()}>Retry</Button>}
+        />
+      )}
+      {!domain && (
+        <Row gutter={[12, 12]}>
+          {[
+            ["Queued Login Pages", "queued", "Ordered by queue priority (0-10)"],
+            ["Running Login Pages", "running", "Actively validating credentials"],
+            ["Completed Login Pages", "done", "100% of records checked"],
+            ["Total Login Page Jobs", "all", "Select any counter or thumbnail to inspect"],
+          ].map(([label, stage, helper]) => (
+            <Col xs={24} sm={12} lg={6} key={stage}>
+              <Card size="small">
+                <Statistic
+                  title={label}
+                  value={
+                    stage === "all"
+                      ? (counts?.jobs ?? audits.length)
+                      : counts
+                        ? (counts.stages[stage] ?? 0)
+                        : audits.filter((job) => job.stage === stage).length
+                  }
+                />
+                <Typography.Text type="secondary">{helper}</Typography.Text>
+              </Card>
+            </Col>
+          ))}
+        </Row>
+      )}
+      <AuditGrid<Job>
+        extra={
+          !domain && (
+            <Space wrap>
+              <Typography.Text type="secondary">
+                Auto-refresh: 1 min &middot; Updated {updated.toLocaleTimeString()}
+              </Typography.Text>
+              <Link to={paths.app.targets.path}>Queue Targets</Link>
+            </Space>
+          )
+        }
+        title={domain ? "Per-Login-Page Audit Breakdown" : "Audit jobs"}
+        pageSize={domain ? 10 : 20}
+        initialSort={["Login Page URL", "ascend"]}
+        emptyText={domain ? "No matching login-page audits" : "No audit jobs in this stage"}
+        searchPlaceholder={
+          domain ? "Filter login URL or subdomain\u2026" : "Filter by login URL, target, or subdomain\u2026"
+        }
+        searchText={(job) =>
+          [job.loginPage, job.subdomain, ...(!domain ? [job.target, job.sensitivity] : [])].join(" ")
+        }
+        advanced={false}
+        rows={page.data?.results ?? []}
+        remote={{
+          total: page.data?.count ?? 0,
+          elapsedMs: page.data?.elapsedMs,
+          loading: page.isFetching,
+          ordering: {
+            "Login Page URL": "login_page__url",
+            Sensitivity: "login_page__sensitivity",
+            "Target (Domain)": "login_page__subdomain__target__domain",
+            Subdomain: "login_page__subdomain__hostname",
+            Priority: "priority",
+            "Process Start Date": "started_at",
+            "Process End Date": "ended_at",
+            "Audit Records": "total",
+            Screenshots: "screenshot_count",
+          },
+        }}
+        rowKey={(j) => j.id}
+        filters={
+          <>
+            <Segmented
+              className="audit-stages"
+              aria-label="Audit stage"
+              value={p.get("stage") || "all"}
+              options={["all", "queued", "running", "done"].map((value) => ({
+                value,
+                label:
+                  (value === "all" && !domain ? "All Jobs" : value.charAt(0).toUpperCase() + value.slice(1)) +
+                  " (" +
+                  (page.data?.stages?.[value] ?? 0) +
+                  ")",
+              }))}
+              onChange={(v) =>
+                setParams((n) => {
+                  if (v === "all") n.delete("stage");
+                  else n.set("stage", v);
+                  n.delete("page");
+                  return n;
+                })
+              }
             />
-            <Link
-              target="_blank"
-              rel="noreferrer"
-              to={recordLink(job.target, status === "all" ? "" : status, job.loginPage)}
-            >
-              View credential records
-            </Link>
-          </Detail>
-        );
-      })}
+            <PeriodTag />
+            {p.get("snapshot") && (
+              <Tag>
+                {p.get("atStage")} at {date(p.get("snapshot"))}
+              </Tag>
+            )}
+          </>
+        }
+        fields={[
+          {
+            title: "Login Page URL",
+            value: (j) => j.loginPage,
+            width: 280,
+            compare: (a, b) =>
+              stageOrder[a.stage] - stageOrder[b.stage] ||
+              b.priority - a.priority ||
+              a.loginPage.localeCompare(b.loginPage),
+            render: (job) => (
+              <Flex vertical gap={4}>
+                <Typography.Text ellipsis={{ tooltip: job.loginPage }}>{job.loginPage}</Typography.Text>
+                <span>
+                  <Status value={job.stage} />
+                </span>
+                <div title={"Checked " + (job.checked ?? 0) + "/" + (job.total ?? 0)}>
+                  <Progress
+                    size="small"
+                    percent={(100 * (job.checked ?? 0)) / (job.total || 1)}
+                    strokeColor="#be123c"
+                    success={{ percent: (100 * (job.valid ?? 0)) / (job.total || 1), strokeColor: "#047857" }}
+                    showInfo={false}
+                  />
+                </div>
+              </Flex>
+            ),
+          },
+          {
+            title: "Sensitivity",
+            value: (j) => j.sensitivity,
+            render: (j) => <Status value={j.sensitivity} />,
+          },
+          ...(!domain
+            ? [
+                {
+                  title: "Target (Domain)",
+                  value: (j: Job) => j.target,
+                  render: (j: Job) => <TargetLink domain={j.target} />,
+                },
+              ]
+            : []),
+          { title: "Subdomain", value: (j) => j.subdomain, width: 200 },
+          {
+            title: "Priority",
+            value: (j) => j.priority,
+            width: 95,
+            render: (j) => (
+              <Tag
+                color={j.priority >= 8 ? "red" : j.priority >= 5 ? "gold" : undefined}
+                title="Priority 0&ndash;10. Higher runs earlier."
+              >
+                P{j.priority}
+              </Tag>
+            ),
+          },
+          {
+            title: "Process Start Date",
+            value: (j) => j.startedAt ?? "",
+            render: (j) => auditDate(j.startedAt),
+          },
+          { title: "Process End Date", value: (j) => j.endedAt ?? "", render: (j) => auditDate(j.endedAt) },
+          {
+            title: "Audit records",
+            value: (j) =>
+              j.total ?? records.filter((r) => r.url === j.loginPage && r.target === j.target).length,
+            compare: (a, b) => (a.total ?? 0) - (b.total ?? 0) || (a.valid ?? 0) - (b.valid ?? 0),
+            width: 260,
+            render: (j) => <AuditBuckets job={j} />,
+          },
+          {
+            title: "Screenshots",
+            value: (j) => j.screenshots.length,
+            render: (j) => <Screenshots job={j} />,
+          },
+        ]}
+      />
     </Flex>
   );
 }
-export function Screenshots({ job: j }: { job?: Job }) {
-  return j?.screenshots.length ? (
-    <Detail label={"View (" + j.screenshots.length + ")"} title={j.subdomain}>
-      <Image.PreviewGroup>
-        {j.screenshots.map((s) => (
-          <figure key={s.id} style={{ margin: "0 0 12px" }}>
-            <Image
-              src={
-                s.id.startsWith("SIM-")
-                  ? "/audit-sample/simulated-result.svg"
-                  : "/audit-sample/screenshots/" + s.id + ".svg"
-              }
-              alt={"Sample login screen for " + j.subdomain}
-            />
-            <figcaption>
-              {s.username} / {date(s.capturedAt)}
-            </figcaption>
-          </figure>
-        ))}
-      </Image.PreviewGroup>
-    </Detail>
-  ) : (
-    0
+function AuditBuckets({ job, countOnly = false }: { job: Job; countOnly?: boolean }) {
+  const counts = [
+    { status: "all", label: "Total", title: "All Records", count: job.total },
+    { status: "checked", label: "Checked", title: "Checked Records (Valid + Invalid)", count: job.checked },
+    { status: "unchecked", label: "Unchecked", title: "Unchecked Records (Untried)", count: job.unchecked },
+    { status: "valid", label: "Valid", title: "Valid Records", count: job.valid },
+    { status: "invalid", label: "Invalid", title: "Invalid Records", count: job.invalid },
+  ];
+  return (
+    <Flex wrap="wrap" gap={6}>
+      {(countOnly ? counts.slice(0, 1) : counts).map(({ status, label, title, count }) => (
+        <Detail
+          key={status}
+          label={countOnly ? (count ?? 0) : (count ?? 0) + " " + label}
+          title={job.subdomain + " \u2014 " + title}
+        >
+          <BucketPreview job={job} status={status} />
+        </Detail>
+      ))}
+    </Flex>
+  );
+}
+
+function BucketPreview({ job, status }: { job: Job; status: string }) {
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(10);
+  const params = new URLSearchParams({
+    target: job.target,
+    status,
+    subdomain: job.subdomain,
+    page: String(page),
+    page_size: String(size),
+    ordering: "username",
+    ...(job.loginPage ? { url: job.loginPage } : {}),
+  });
+  const { source } = useAuditSample().data;
+  const query = useAuditRecords(params, true, source);
+  return (
+    <>
+      <Typography.Paragraph>{job.loginPage}</Typography.Paragraph>
+      {query.data && (
+        <Flex justify="space-between" wrap="wrap">
+          <span>{query.data.count} records</span>
+          {query.data.elapsedMs !== undefined && <span>Server-side &middot; {query.data.elapsedMs}ms</span>}
+        </Flex>
+      )}
+      {query.isError && <Alert type="error" title="Could not load records in this bucket" />}
+      <DetailTable
+        rowKey="id"
+        size="small"
+        scroll={{ x: 710 }}
+        loading={query.isFetching}
+        locale={{ emptyText: "No records in this bucket." }}
+        dataSource={query.data?.results ?? []}
+        pagination={{
+          current: page,
+          pageSize: size,
+          total: query.data?.count ?? 0,
+          showSizeChanger: true,
+          pageSizeOptions: [10, 20, 50, 100, 200],
+          onChange: (next, nextSize) => {
+            setPage(nextSize === size ? next : 1);
+            setSize(nextSize);
+          },
+        }}
+        columns={[
+          { title: "URL", dataIndex: "url" },
+          { title: "Sensitivity", render: (_, r: SampleRecord) => <Status value={r.sensitivity} /> },
+          { title: "Username", dataIndex: "username" },
+          { title: "Password", render: (_, r: SampleRecord) => <SamplePassword record={r} /> },
+          { title: "Status", render: (_, r: SampleRecord) => <Status value={r.status} /> },
+        ]}
+      />
+      <Link
+        target="_blank"
+        rel="noreferrer"
+        to={href(paths.app.records.path, {
+          target: job.target,
+          subdomain: job.subdomain,
+          url: job.loginPage,
+          status,
+        })}
+      >
+        More details
+      </Link>
+    </>
+  );
+}
+export function Screenshots({ job }: { job?: Job }) {
+  const [selected, select] = useState<number | null>(null);
+  const shots = job?.screenshots ?? [];
+  if (!job || !shots.length) return <span>&mdash;</span>;
+  const src = (id: string) =>
+    id.startsWith("SIM-")
+      ? "/audit-sample/simulated-result.svg"
+      : "/audit-sample/screenshots/" + encodeURIComponent(id) + ".svg";
+  const current = selected === null ? undefined : shots[selected];
+  const thumb = (id: string, index: number) => (
+    <button
+      key={id}
+      type="button"
+      className="audit-screenshot-button"
+      aria-label={"Open screenshot " + (index + 1)}
+      aria-pressed={current?.id === id}
+      onClick={() => select(index)}
+    >
+      <img src={src(id)} alt="" width={48} height={32} loading="lazy" />
+    </button>
+  );
+  return (
+    <>
+      <Space size={4}>
+        {shots.slice(0, 2).map((shot, index) => thumb(shot.id, index))}
+        {shots.length > 2 && (
+          <Button size="small" onClick={() => select(2)}>
+            +{shots.length - 2}
+          </Button>
+        )}
+      </Space>
+      {current && selected !== null && (
+        <Modal
+          open
+          title={"Successful-Login Screenshot (" + (selected + 1) + " / " + shots.length + ")"}
+          onCancel={() => select(null)}
+          width={820}
+          footer={
+            <Space wrap>
+              {shots.length > 1 && (
+                <>
+                  <Button disabled={selected === 0} onClick={() => select(selected - 1)}>
+                    &larr; Previous
+                  </Button>
+                  <Button disabled={selected === shots.length - 1} onClick={() => select(selected + 1)}>
+                    Next &rarr;
+                  </Button>
+                </>
+              )}
+              <Button onClick={() => select(null)}>Close</Button>
+            </Space>
+          }
+        >
+          <Typography.Paragraph>{job.loginPage}</Typography.Paragraph>
+          <Typography.Paragraph>
+            User: {current.username} &middot; {date(current.capturedAt)}
+          </Typography.Paragraph>
+          <img
+            className="audit-screenshot-full"
+            src={src(current.id)}
+            alt={"Sample login screen for " + job.subdomain}
+          />
+          {shots.length > 1 ? (
+            <Space wrap>{shots.map((shot, index) => thumb(shot.id, index))}</Space>
+          ) : (
+            <p>
+              {job.target} / {job.subdomain}
+            </p>
+          )}
+        </Modal>
+      )}
+    </>
   );
 }
 
 export function TargetProfile({ domain }: { domain: string }) {
-  const { targets, records, audits, comments } = useAuditSample().data;
-  const target = targets.find((t) => t.domain === domain);
+  const { records, comments } = useAuditSample().data;
+  const query = useAuditTarget(domain);
+  if (query.isPending) return <Typography.Text>Loading target profile&hellip;</Typography.Text>;
+  const target = query.data?.target;
   if (!target)
     return (
-      <Card title="Target not found">
+      <Card title="Target Not Found">
+        <Typography.Paragraph>No target found for &quot;{domain}&quot;</Typography.Paragraph>
         <Link to={paths.app.targets.path}>Return to Target List</Link>
       </Card>
     );
+  const targetJobs = query.data?.audits ?? [];
+  const hasRun = targetJobs.some((row) => row.stage === "running" || row.stage === "done");
+  const stage = targetJobs.some((row) => row.stage === "running")
+    ? "running"
+    : targetJobs.some((row) => row.stage === "queued")
+      ? "queued"
+      : "done";
+  const sum = (field: "total" | "checked" | "unchecked" | "valid" | "invalid") =>
+    targetJobs.reduce((count, row) => count + (row[field] ?? 0), 0);
   return (
     <Flex vertical gap={16}>
       <Card
-        title={domain}
+        title={
+          <Space wrap>
+            <span>{domain}</span>
+            {target.suffix && <Tag>{target.suffix}</Tag>}
+            <Status value={targetJobs.length ? stage : "Not audited"} />
+            <Tag>{target.enriched ? "Enriched" : "Unenriched"}</Tag>
+          </Space>
+        }
         extra={
           <Space wrap>
-            <Link to={recordLink(domain)}>View credential records</Link>
-            <ProfileEditor target={target} />
-            <QueueDialog targets={[target]} />
+            <QueueDialog targets={[target]} label="Queue for Audit" />
           </Space>
         }
       >
-        <Descriptions
-          items={["business", "company", "nationality", "language"].map((k) => ({
-            key: k,
-            label: k[0].toUpperCase() + k.slice(1),
-            children: String(target[k as keyof Target] ?? "-"),
-          }))}
-        />
+        <Typography.Paragraph>
+          {target.enriched
+            ? "Enriched target intelligence shown below."
+            : "Enriched metadata is not available for this domain."}
+        </Typography.Paragraph>
         <Space wrap>
-          <Tag>{target.enriched ? "Enriched" : "Unenriched"}</Tag>
-          <TechGroups target={target} />
-          {["all", "checked", "untried", "valid", "invalid"].map((st) => {
-            const count = records.filter(
-              (r) =>
-                r.target === domain &&
-                (st === "all" || (st === "checked" ? r.status !== "untried" : r.status === st)),
-            ).length;
-            return (
-              <Link key={st} to={recordLink(domain, st === "all" ? "" : st)}>
-                {count} {st}
-              </Link>
-            );
-          })}
-          <Link to={href(paths.app.audits.path, { target: domain })}>View in Audit Monitor</Link>
+          <Typography.Text strong>Total Credential Records</Typography.Text>
+          <span>{target.recordCount ?? "\u2014"}</span>
+          <Link aria-label="View credential records" target="_blank" rel="noreferrer" to={recordLink(domain)}>
+            Detail
+          </Link>
         </Space>
+        {target.enriched && (
+          <Descriptions
+            items={["business", "company", "nationality", "language"].map((k) => ({
+              key: k,
+              label: k[0].toUpperCase() + k.slice(1),
+              children:
+                k === "nationality" ? (
+                  <Nationality value={target.nationality} />
+                ) : (
+                  String(target[k as keyof Target] || "\u2014")
+                ),
+            }))}
+          />
+        )}
+        <ProfileEditor target={target} />
+        <Space wrap>
+          <Typography.Text strong>Sensitivity (Login Pages)</Typography.Text>
+          {levels.map((level) => (
+            <Status
+              key={level}
+              value={level}
+              count={target.subdomains.filter((sub) => sub.loginPage && sub.sensitivity === level).length}
+            />
+          ))}
+        </Space>
+        <ProfileTechnologies target={target} />
       </Card>
+      <Card
+        title="Audit Results"
+        extra={
+          targetJobs.length > 0 && (
+            <Link to={href(paths.app.audits.path, { target: domain })}>View in Audit Monitor &rarr;</Link>
+          )
+        }
+      >
+        {!targetJobs.length ? (
+          <Flex vertical gap={8}>
+            <span>
+              <Status value="Not audited" />
+            </span>
+            <Typography.Text strong>Not queued and never audited</Typography.Text>
+            <Typography.Text>
+              This domain is not in the audit queue and has never started auditing.
+            </Typography.Text>
+            <span>
+              <QueueDialog targets={[target]} label="Queue for Audit" />
+            </span>
+          </Flex>
+        ) : (
+          <Flex vertical gap={10}>
+            <Space>
+              <Status value={stage} />
+              <span>{targetJobs.length} login pages</span>
+            </Space>
+            {!hasRun ? (
+              <Typography.Text>
+                {targetJobs.length} login pages queued &middot; Top priority P
+                {Math.max(...targetJobs.map((job) => job.priority))}. Results appear once execution begins.
+              </Typography.Text>
+            ) : (
+              <>
+                <Typography.Text>
+                  {sum("checked")} / {sum("total")} checked
+                </Typography.Text>
+                <Progress percent={Math.round((100 * sum("checked")) / (sum("total") || 1))} />
+                <Row gutter={[12, 12]}>
+                  {(["checked", "unchecked", "invalid", "valid"] as const).map((bucket) => (
+                    <Col key={bucket} xs={12} md={6}>
+                      <Card size="small">
+                        <Statistic
+                          title={bucket.charAt(0).toUpperCase() + bucket.slice(1)}
+                          value={sum(bucket)}
+                        />
+                        <Link target="_blank" rel="noreferrer" to={recordLink(domain, bucket)}>
+                          More info
+                        </Link>
+                      </Card>
+                    </Col>
+                  ))}
+                </Row>
+              </>
+            )}
+          </Flex>
+        )}
+      </Card>
+      {hasRun && <JobList domain={domain} />}
       <AuditGrid<Target["subdomains"][number]>
-        title="Subdomains"
+        title="Subdomains & Login Pages"
+        searchPlaceholder="Filter subdomains, URLs, or tech&hellip;"
+        searchText={(sub) =>
+          [
+            sub.subdomain,
+            sub.loginPage,
+            sub.sensitivity,
+            sub.technology,
+            ...sub.technologies.map((tech) => tech.name + " " + (tech.version ?? "")),
+          ].join(" ")
+        }
+        emptyText="No matching subdomains."
+        advanced={false}
         scope="subdomains."
-        rowKey={(s) => s.subdomain}
+        rowKey={(s) => JSON.stringify([s.subdomain, s.loginPage])}
+        extra={<Tag>{new Set(target.subdomains.map((row) => row.subdomain)).size} subdomains</Tag>}
         rows={target.subdomains}
         fields={[
-          { title: "Subdomain", value: (s) => s.subdomain },
+          {
+            title: "Subdomain",
+            value: (s) => s.subdomain,
+            render: (s) => <Typography.Text code>{s.subdomain}</Typography.Text>,
+          },
           {
             title: "Login page",
             value: (s) => s.loginPage ?? "",
             width: 250,
             render: (s) => (
               <Space wrap>
-                {s.loginPage}
+                {s.loginPage || "No login page"}
                 <SubdomainEditor sub={s} kind="url" />
               </Space>
             ),
@@ -584,32 +1056,131 @@ export function TargetProfile({ domain }: { domain: string }) {
           {
             title: "Records",
             value: (s) => records.filter((r) => r.subdomain === s.subdomain).length,
-            render: (s) => (
-              <Link to={href(paths.app.records.path, { target: domain, subdomain: s.subdomain })}>
-                {records.filter((r) => r.subdomain === s.subdomain).length}
-              </Link>
-            ),
+            render: (s) => {
+              const job = targetJobs.find((row) => row.loginPage === s.loginPage);
+              return (
+                <AuditBuckets
+                  countOnly
+                  job={
+                    job ?? {
+                      id: s.subdomain,
+                      target: domain,
+                      subdomain: s.subdomain,
+                      loginPage: s.loginPage ?? "",
+                      sensitivity: s.sensitivity ?? "",
+                      stage: "",
+                      priority: 0,
+                      createdAt: "",
+                      startedAt: null,
+                      endedAt: null,
+                      screenshots: [],
+                      total: records.filter((r) => r.subdomain === s.subdomain).length,
+                    }
+                  }
+                />
+              );
+            },
           },
           {
             title: "Comments",
             value: (s) => comments[domain + "::" + s.subdomain]?.length ?? 0,
-            render: (s) => <Comments target={target} sub={s} />,
+            render: (s) => {
+              const entries = comments[domain + "::" + s.subdomain] ?? [];
+              const latest = entries[0];
+              return (
+                <Flex vertical gap={4} align="start">
+                  <span
+                    className="audit-truncate"
+                    title={latest ? latest.author + ": " + latest.text : undefined}
+                  >
+                    {latest ? latest.author + ": " + latest.text : "No comments"}
+                  </span>
+                  <Comments target={target} sub={s} />
+                </Flex>
+              );
+            },
           },
           {
             title: "Audit status",
-            value: (s) => audits.find((j) => j.subdomain === s.subdomain)?.stage ?? "",
-            render: (s) => (
-              <Status value={audits.find((j) => j.subdomain === s.subdomain)?.stage ?? "No audit"} />
-            ),
+            value: (s) => targetJobs.find((j) => j.subdomain === s.subdomain)?.stage ?? "",
+            render: (s) =>
+              s.loginPage ? (
+                <Status
+                  value={targetJobs.find((row) => row.loginPage === s.loginPage)?.stage ?? "Not audited"}
+                />
+              ) : (
+                "\u2014"
+              ),
           },
           {
             title: "Queue for audit",
             value: (s) => s.loginPage ?? "",
-            render: (s) => (s.loginPage ? <QueueDialog targets={[target]} hostname={s.subdomain} /> : "-"),
+            render: (s) => {
+              if (!s.loginPage)
+                return (
+                  <Button disabled title="Add a login page first">
+                    Queue for Audit
+                  </Button>
+                );
+              const queued = targetJobs.find(
+                (row) => row.loginPage === s.loginPage && row.stage === "queued",
+              );
+              if (queued) return <Button disabled>In Queue &middot; P{queued.priority}</Button>;
+              return <QueueDialog targets={[target]} hostname={s.subdomain} loginPage={s.loginPage} />;
+            },
           },
         ]}
       />
-      <JobList domain={domain} />
+    </Flex>
+  );
+}
+
+function ProfileTechnologies({ target }: { target: Target }) {
+  const [expanded, setExpanded] = useState(false);
+  const stack = [...target.technologies].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const categories = unique(stack.map((tech) => tech.category));
+  return (
+    <Flex vertical gap={8}>
+      <Typography.Text strong>Technologies (Most Frequent)</Typography.Text>
+      {!stack.length && <Typography.Text type="secondary">None detected</Typography.Text>}
+      <Space wrap>
+        {stack.slice(0, 3).map((tech) => (
+          <Tag key={tech.name + tech.version}>
+            {tech.name} {tech.version ? "v" + tech.version : ""} &times;{tech.count}
+          </Tag>
+        ))}
+        {stack.length > 3 && !expanded && <Tag>+{stack.length - 3} more</Tag>}
+        {stack.length > 0 && (
+          <Button size="small" onClick={() => setExpanded(!expanded)}>
+            {expanded ? "Collapse" : "Show all " + stack.length}
+          </Button>
+        )}
+      </Space>
+      {expanded && (
+        <>
+          <Typography.Text strong>
+            All Detected Technologies ({stack.length}) &mdash; Grouped by Category ({categories.length})
+          </Typography.Text>
+          {categories.map((category) => (
+            <Card size="small" title={category} key={category}>
+              {stack
+                .filter((item) => item.category === category)
+                .map((item) => (
+                  <Flex vertical key={item.name + item.version}>
+                    <span>
+                      {item.name} {item.version ?? "n/a"} &times;{item.count}
+                    </span>
+                    <Progress
+                      size="small"
+                      showInfo={false}
+                      percent={(100 * item.count) / (stack[0].count || 1)}
+                    />
+                  </Flex>
+                ))}
+            </Card>
+          ))}
+        </>
+      )}
     </Flex>
   );
 }
@@ -623,68 +1194,77 @@ function PeriodTag() {
   ) : null;
 }
 
-function regexMatch(text: string, expression: string | null) {
-  if (!expression) return true;
-  try {
-    return new RegExp(expression, "i").test(text);
-  } catch {
-    return true;
-  }
-}
-function UrlRegex() {
-  const [p, set] = useSearchParams();
-  return (
-    <label className="grid-filter-field">
-      <span className="grid-filter-label">Login pages (regex)</span>
-      <Input
-        maxLength={160}
-        value={p.get("loginRegex") ?? ""}
-        onChange={(e) =>
-          set(
-            (params) => {
-              if (e.target.value) params.set("loginRegex", e.target.value);
-              else params.delete("loginRegex");
-              return params;
-            },
-            { replace: true },
-          )
-        }
-      />
-    </label>
-  );
-}
 function CategoryFilter({ targets }: { targets: Target[] }) {
   const [p, set] = useSearchParams();
-  const vals = [...new Set(targets.flatMap((t) => t.technologies.map((x) => x.category)))].sort();
+  const [search, setSearch] = useState("");
+  const selected = p.getAll("category");
+  const counts = new Map<string, number>();
+  for (const target of targets) {
+    for (const category of new Set(target.technologies.map((tech) => tech.category)))
+      counts.set(category, (counts.get(category) ?? 0) + 1);
+  }
+  const options = [...counts]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .filter(([name]) => name.toLowerCase().includes(search.toLowerCase()));
+  function change(values: string[]) {
+    const next = new URLSearchParams(p);
+    next.delete("category");
+    next.delete("page");
+    values.forEach((value) => next.append("category", value));
+    set(next);
+  }
   return (
-    <label className="grid-filter-field">
-      <span className="grid-filter-label">Technology categories</span>
-      <Select
-        aria-label="Technology categories"
-        mode="multiple"
-        allowClear
-        maxTagCount={1}
-        placeholder="All categories"
-        value={p.getAll("category")}
-        options={vals.map((value) => ({ value }))}
-        onChange={(values: string[]) =>
-          set((params) => {
-            params.delete("category");
-            values.forEach((v) => params.append("category", v));
-            return params;
-          })
-        }
-      />
-    </label>
+    <Popover
+      trigger="click"
+      title="Tech Categories (match any)"
+      content={
+        <Flex vertical gap={8} className="audit-queue-tree">
+          <Input
+            aria-label="Filter categories"
+            placeholder="Filter categories&hellip;"
+            value={search}
+            allowClear
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          {options.map(([name, count]) => (
+            <Checkbox
+              key={name}
+              checked={selected.includes(name)}
+              onChange={(event) =>
+                change(
+                  event.target.checked ? [...selected, name] : selected.filter((value) => value !== name),
+                )
+              }
+            >
+              {name} ({count})
+            </Checkbox>
+          ))}
+          {!options.length && <Typography.Text type="secondary">No matching categories.</Typography.Text>}
+          {selected.length > 0 && <Button onClick={() => change([])}>Clear</Button>}
+        </Flex>
+      }
+    >
+      <Button>Tech Categories{selected.length > 0 ? " (" + selected.length + ")" : ""}</Button>
+    </Popover>
   );
 }
-function TechGroups({ target }: { target: Target }) {
+function TechGroups({ target, preview = false }: { target: Target; preview?: boolean }) {
   const [search, set] = useState("");
   const techs = target.technologies.filter((t) =>
     [t.name, t.version, t.category].join(" ").toLowerCase().includes(search.toLowerCase()),
   );
   return (
-    <Detail label={target.technologies.length + " technologies"} title={"Technologies / " + target.domain}>
+    <Detail
+      buttonClassName={preview ? "audit-preview-button" : undefined}
+      label={
+        preview ? (
+          <CellPreview values={target.technologies.map((item) => item.name)} />
+        ) : (
+          target.technologies.length + " technologies"
+        )
+      }
+      title={"Technologies / " + target.domain}
+    >
       <Input.Search
         aria-label="Search technology names, versions or categories"
         value={search}

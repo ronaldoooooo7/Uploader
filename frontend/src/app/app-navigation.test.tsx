@@ -8,12 +8,80 @@ import { AppProvider } from "./provider";
 it("navigates from upload history to the four audit pages as a regular user", async () => {
   window.history.replaceState(null, "", "/missing-page");
   authTokens.set("access", "refresh");
+  const target = {
+    domain: "shopnova.com",
+    suffix: ".com",
+    enriched: false,
+    business: null,
+    company: null,
+    nationality: null,
+    language: null,
+    discoveredAt: null,
+    technologies: [],
+    subdomains: [],
+    loginPages: ["https://shopnova.com/login"],
+  };
   const get = vi.spyOn(api, "get").mockImplementation(async (url) => {
     switch (url) {
       case "/auth/me/":
         return { data: { id: 2, username: "alex", is_superuser: false, force_password_change: false } };
       case "/stats/":
         throw new Error("Statistics temporarily unavailable");
+      case "/audit/console/":
+        return {
+          data: {
+            source: "sample",
+            records: [],
+            audits: [],
+            comments: {},
+            targets: [
+              {
+                domain: "shopnova.com",
+                suffix: ".com",
+                enriched: false,
+                business: null,
+                company: null,
+                nationality: null,
+                language: null,
+                discoveredAt: null,
+                technologies: [],
+                loginPages: ["https://shopnova.com/login"],
+                subdomains: [
+                  {
+                    subdomain: "shopnova.com",
+                    loginPage: "https://shopnova.com/login",
+                    sensitivity: "Medium",
+                    technologies: [],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      case "/audit/records/":
+      case "/audit/jobs/":
+        return { data: { source: "sample", count: 0, results: [] } };
+      case "/audit/targets/":
+        return { data: { count: 1, results: [target] } };
+      case "/audit/targets/shopnova.com/":
+        return {
+          data: {
+            audits: [],
+            target: {
+              domain: "shopnova.com",
+              suffix: ".com",
+              enriched: false,
+              business: null,
+              company: null,
+              nationality: null,
+              language: null,
+              discoveredAt: null,
+              technologies: [],
+              subdomains: [],
+              loginPages: [],
+            },
+          },
+        };
       case "/uploads/":
       case "/offline-technology-properties/":
         return { data: { count: 0, results: [] } };
@@ -44,6 +112,15 @@ it("navigates from upload history to the four audit pages as a regular user", as
     fireEvent.click(nav.getByText("Target List"));
     await screen.findByText("Target inventory", {}, { timeout: 8000 });
     fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "shopnova" } });
+    expect(new URLSearchParams(window.location.search).has("q")).toBe(false);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Search" }), { key: "Enter", code: "Enter" });
+    expect(new URLSearchParams(window.location.search).get("q")).toBe("shopnova");
+    fireEvent.click(screen.getByRole("button", { name: "Column Filters" }));
+    const domainFilter = await screen.findByRole("textbox", { name: "Filter Target (domain)" });
+    fireEvent.change(domainFilter, { target: { value: "shopnova.com" } });
+    expect(new URLSearchParams(window.location.search).has("column.Target (domain)")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+    expect(new URLSearchParams(window.location.search).get("column.Target (domain)")).toBe("shopnova.com");
     fireEvent.click((await screen.findAllByRole("link", { name: "shopnova.com" }))[0]);
     expect(
       await screen.findByRole("heading", { name: "Target Profile", level: 1 }, { timeout: 8000 }),
