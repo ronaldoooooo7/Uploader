@@ -311,8 +311,10 @@ describe("UploadsTable filters (draft + explicit Apply)", () => {
     );
     cell("2026-11-10").click();
 
-    // still only the initial request: everything above is draft state
-    expect(apiGet).toHaveBeenCalledTimes(1);
+    // Polls can repeat the initial query while the controls still hold draft values.
+    for (const call of apiGet.mock.calls) {
+      expect(call).toEqual(["/uploads/", { params: { page: 1, page_size: 20, ordering: "-started" } }]);
+    }
 
     await user.click(applyButton());
     await vi.waitFor(() => expect(lastParams().started_before).toBe("2026-11-10"));

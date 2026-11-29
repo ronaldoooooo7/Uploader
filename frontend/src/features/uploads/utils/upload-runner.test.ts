@@ -23,6 +23,7 @@ const upload = makeUpload({
 });
 const config = { heartbeat_seconds: 60 };
 const meta = { display_name: "Tiny", priority: 3, tags: ["test"] };
+const digest = "a".repeat(64);
 const job = () => useUploadJobs.getState().jobs.abc;
 
 beforeEach(() => useUploadJobs.setState({ jobs: {} }));
@@ -70,19 +71,30 @@ it("surfaces a final API refusal on the job without completing or sending file b
     .mockResolvedValueOnce({ data: { upload, client_config: config } })
     .mockRejectedValue(new ApiError(401, "not_authenticated", "Session expired"));
   const put = vi.spyOn(storageClient, "put");
-  await startUpload(file, meta);
+  await startUpload(file, meta, digest);
   expect(post).toHaveBeenCalledWith("/uploads/", {
     ...meta,
     filename: file.name,
     size: 4,
     last_modified: 42,
     content_type: file.type,
+    sha256: digest,
   });
   await waitFor(() =>
     expect(job()).toMatchObject({ status: "error", error: expect.stringContaining("Session expired") }),
   );
   expect(post.mock.calls.map(([path]) => path)).not.toContain("/uploads/abc/complete/");
   expect(put).not.toHaveBeenCalled();
+});
+
+it("does not start the engine when the server rejects a duplicate digest", async () => {
+  const error = new ApiError(409, "duplicate_upload", "Already submitted");
+  const post = vi.spyOn(api, "post").mockRejectedValue(error);
+  const put = vi.spyOn(storageClient, "put");
+  await expect(startUpload(file, meta, digest)).rejects.toBe(error);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(put).not.toHaveBeenCalled();
+  expect(job()).toBeUndefined();
 });
 
 it.each([

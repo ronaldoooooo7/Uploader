@@ -23,6 +23,7 @@ EXPECTED_OPERATIONS = {
     ("delete", "/api/auth/users/{id}/"),
     ("get", "/api/uploads/"),
     ("post", "/api/uploads/"),
+    ("get", "/api/uploads/config/"),
     ("post", "/api/uploads/refresh-reader-status/"),
     ("get", "/api/uploads/{id}/"),
     ("patch", "/api/uploads/{id}/"),

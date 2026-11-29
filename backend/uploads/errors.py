@@ -35,6 +35,12 @@ class FileTypeNotAllowed(ApiError):
     default_detail = "Files of this type are not accepted."
 
 
+class DuplicateUpload(ApiError):
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "duplicate_upload"
+    default_detail = "A file with the same contents has already been submitted."
+
+
 class InvalidPartNumbers(ApiError):
     status_code = status.HTTP_400_BAD_REQUEST
     default_code = "invalid_part_numbers"
