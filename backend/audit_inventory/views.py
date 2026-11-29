@@ -279,11 +279,10 @@ class CredentialRecords(APIView):
         filters = dict(query.validated_data)
         page, size, ordering = (filters.pop(key) for key in ("page", "page_size", "ordering"))
         if source == "elastic":
-            if "advanced" in filters:
-                raise serializers.ValidationError({"advanced": "Advanced keyword filters are available for PostgreSQL sample records."})
+            advanced = filters.pop("advanced", None)
             filters["domain"] = filters.pop("target", None)
             try:
-                count, rows = read_metadata(page, size, filters, ordering)
+                count, rows = read_metadata(page, size, filters, ordering, advanced)
             except ElasticError as exc:
                 raise AuditMetadataUnavailable() from exc
         else:

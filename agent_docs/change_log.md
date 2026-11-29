@@ -4,6 +4,43 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-28 — Phase 11 — Advanced Search on live Credential Records
+
+Owner: use the Target List advanced-search pattern for the Credential Records table in elastic mode.
+
+### Added / Changed
+
+- New `audit_inventory/elastic_query.py` compiles the same Boolean AST used by `advanced_queryset`
+  into an Elasticsearch filter clause: AND/OR/NOT, contains/equals/starts/ends/regex/any_of/none_of
+  and range operators, whitelisted fields, bounded depth/size, 400 `validation_error` for bad input.
+- `read_metadata` accepts an `advanced` AST and adds the compiled clause to the ES `bool.filter`;
+  `/api/audit/records/` no longer rejects `advanced` in elastic mode.
+- `useAuditRecords` now sends `withServerSearch(params, "records")` for both sources (the same AST
+  the Target List uses). The Credential Records grid enables Advanced Search in elastic mode and
+  only offers fields the live index has (Target, URL, Sensitivity, Username, Audit status).
+
+### Tests
+
+- Backend full unit suite: **294/294 passed** on native PostgreSQL, including new tests for
+  AST→query-DSL compilation and 400 rejection of unknown fields/operators.
+- Frontend `npm run check`: typecheck, ESLint, Prettier and 94/94 Vitest passed, including a new
+  regression that renders the live grid with a rule and asserts the `advanced` AST is sent.
+
+### Next
+
+- Live ES verification still requires the owner's working Elastic endpoint; this machine still sees
+  an APISIX 503 on `/es` and a 401 on `:9200`. Restart the backend after the ES fix.
+
+## 2026-11-28 — Phase 11 — Target List emptiness diagnosed (no change)
+
+- Verified the Target List reads PostgreSQL via `/api/audit/targets/`. The local `uploader` database
+  contains 0 targets, 0 subdomains and 0 login pages; the API returns `count: 0` and the console
+  snapshot reports `counts.targets: 0`. In elastic mode the endpoint deliberately annotates
+  `record_count = 0` because it does not join PostgreSQL sample records.
+- Offered to run `seed_audit_sample`, point at a real inventory DB, or add ES-backed counts. Owner
+  chose **no change** — they will populate the database. No code or data was modified.
+- D65 records the decision in `PROJECT.md`.
+
 ## 2026-11-28 — Phase 11 — Live Elastic username and password in Credential Records
 
 Owner: "add username and password" — changes the metadata-only rule (R3 conflict check approved).

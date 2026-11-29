@@ -101,6 +101,63 @@ def test_elastic_connector_reads_credentials_and_metadata(auth_api, settings):
     assert auth_api.get("/api/audit/console/").data["records"] == []
 
 
+def test_elastic_advanced_search_compiles_to_query_dsl(auth_api, settings):
+    bodies = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            bodies.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            body = json.dumps({"hits": {"total": {"value": 0}, "hits": []}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    tree = {
+        "type": "AND",
+        "left": {"type": "COND", "column": "domain", "operator": "contains", "value": "sbi"},
+        "right": {"type": "NOT", "expr": {
+            "type": "COND", "column": "status", "operator": "equals", "value": "invalid",
+        }},
+    }
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            settings.ELASTIC = {**settings.ELASTIC, "URL": f"http://127.0.0.1:{server.server_port}"}
+            settings.CREDENTIAL_DATA_SOURCE = "elastic"
+            settings.CREDENTIAL_ELASTIC_INDEX = "reader_full_record"
+            response = auth_api.get("/api/audit/records/", {"advanced": json.dumps(tree)})
+        finally:
+            server.shutdown()
+            thread.join()
+    assert response.status_code == 200
+    [body] = bodies
+    compound = next(
+        clause for clause in body["query"]["bool"]["filter"]
+        if "bool" in clause and "filter" in clause["bool"]
+    )
+    left, right = compound["bool"]["filter"]
+    assert left == {"wildcard": {"domain.keyword": {"value": "*sbi*", "case_insensitive": True}}}
+    assert right == {"bool": {"must_not": [
+        {"term": {"status.keyword": {"value": "invalid", "case_insensitive": True}}}
+    ]}}
+
+
+def test_elastic_advanced_search_rejects_bad_fields_and_operators(auth_api, settings):
+    settings.CREDENTIAL_DATA_SOURCE = "elastic"
+    settings.CREDENTIAL_ELASTIC_INDEX = "reader_full_record"
+    for tree in (
+        {"type": "COND", "column": "business", "operator": "contains", "value": "x"},
+        {"type": "COND", "column": "domain", "operator": "nonsense", "value": "x"},
+        {"type": "COND", "column": "domain", "operator": "contains", "value": 42},
+    ):
+        response = auth_api.get("/api/audit/records/", {"advanced": json.dumps(tree)})
+        assert response.status_code == 400
+        assert "advanced" in response.data["errors"]
+
+
 def test_advanced_filters_before_pagination(auth_api):
     call_command("seed_audit_sample")
 

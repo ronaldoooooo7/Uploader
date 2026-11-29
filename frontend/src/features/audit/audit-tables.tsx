@@ -333,7 +333,7 @@ export function RecordList() {
       )}
       <AuditGrid<SampleRecord>
         title="Credential records"
-        advanced={source === "sample"}
+        advanced
         initialRuleField="Username"
         searchPlaceholder="Search target, url, or username&hellip;"
         searchText={(row) => [row.target, row.url, row.username].join(" ")}
@@ -354,27 +354,31 @@ export function RecordList() {
           },
         }}
         pageSize={20}
-        extraFields={[
-          ...enrichedKeys.map((k) => ({
-            title: k[0].toUpperCase() + k.slice(1),
-            value: (r: SampleRecord) => targets.find((t) => t.domain === r.target)?.[k] ?? "",
-          })),
-          {
-            title: "Technology categories",
-            value: (r) =>
-              unique(
-                targets.find((t) => t.domain === r.target)?.technologies.map((t) => t.category) ?? [],
-              ).join(", "),
-          },
-          {
-            title: "Login pages",
-            value: (r) =>
-              targets
-                .find((t) => t.domain === r.target)
-                ?.loginPages.filter(Boolean)
-                .join(", ") ?? "",
-          },
-        ]}
+        extraFields={
+          source === "sample"
+            ? [
+                ...enrichedKeys.map((k) => ({
+                  title: k[0].toUpperCase() + k.slice(1),
+                  value: (r: SampleRecord) => targets.find((t) => t.domain === r.target)?.[k] ?? "",
+                })),
+                {
+                  title: "Technology categories",
+                  value: (r) =>
+                    unique(
+                      targets.find((t) => t.domain === r.target)?.technologies.map((t) => t.category) ?? [],
+                    ).join(", "),
+                },
+                {
+                  title: "Login pages",
+                  value: (r) =>
+                    targets
+                      .find((t) => t.domain === r.target)
+                      ?.loginPages.filter(Boolean)
+                      .join(", ") ?? "",
+                },
+              ]
+            : []
+        }
         rows={remote.data?.results ?? []}
         rowKey={(r) => r.id}
         filters={(draft) => (

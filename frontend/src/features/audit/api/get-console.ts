@@ -45,8 +45,8 @@ export function useAuditRecords(
   source: ConsoleData["source"] = "sample",
 ) {
   const id = useUser().data?.id;
-  const request = source === "sample" ? withServerSearch(params, "records") : new URLSearchParams(params);
-  if (source === "elastic") request.delete("advanced");
+  // Both sources use the same AST; the backend compiles it to SQL (sample) or an ES query (elastic).
+  const request = withServerSearch(params, "records");
   for (const [key, alias] of [
     ["from", "start"],
     ["until", "end"],

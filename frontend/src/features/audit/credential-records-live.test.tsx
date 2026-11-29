@@ -12,6 +12,25 @@ vi.mock("./use-audit-sample", () => ({
   useAuditSample: () => ({ data: { targets: [], source: "elastic" } }),
 }));
 
+it("sends the advanced-search AST to the Elastic records endpoint", async () => {
+  apiGet.mockResolvedValue({ data: { source: "elastic", count: 0, results: [] } });
+  const rule = JSON.stringify({
+    field: "Target (domain)",
+    operation: "contains",
+    term: "sbi",
+  });
+  renderWithProviders(<RecordList />, { route: "/?" + new URLSearchParams({ rule }) });
+  expect(await screen.findByRole("button", { name: "Advanced Search" })).toBeInTheDocument();
+  await screen.findByText("No credential records found");
+  const params = (apiGet.mock.calls.at(-1)![1] as { params: URLSearchParams }).params;
+  expect(JSON.parse(params.get("advanced")!)).toMatchObject({
+    type: "COND",
+    column: "domain",
+    operator: "contains",
+    value: "sbi",
+  });
+});
+
 it("shows live username and password from the Elastic connector", async () => {
   apiGet.mockResolvedValue({
     data: {

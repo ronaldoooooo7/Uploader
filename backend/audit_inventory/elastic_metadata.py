@@ -8,7 +8,9 @@ from django.conf import settings
 
 from elastic.client import MAX_RESULT_WINDOW, ElasticError, ElasticNotConfigured, index_path, request
 
-FIELDS = ("domain", "url", "subdomain", "username", "password", "sensitivity", "status", "created_at", "validated_at")
+from .elastic_query import advanced_filter
+
+FIELDS = ("domain", "url", "subdomain", "username", "password", "suffix", "sensitivity", "status", "created_at", "validated_at")
 ORDERING = {
     "target": ("domain.keyword", "keyword"),
     "url": ("url.keyword", "keyword"),
@@ -50,7 +52,7 @@ def public_url(value):
         return ""
 
 
-def read_metadata(page, size, filters, ordering):
+def read_metadata(page, size, filters, ordering, advanced=None):
     offset = (page - 1) * size
     limit = max(0, min(size, MAX_RESULT_WINDOW - offset))
     clauses = [
@@ -74,6 +76,8 @@ def read_metadata(page, size, filters, ordering):
     if bounds:
         field = "validated_at" if filters["dateField"] == "validated" else "created_at"
         clauses.append({"range": {field: bounds}})
+    if advanced_clause := advanced_filter(advanced):
+        clauses.append(advanced_clause)
     field, field_type = ORDERING.get(ordering.lstrip("-"), ORDERING["discoveredAt"])
     direction = "desc" if ordering.startswith("-") else "asc"
     body = {
