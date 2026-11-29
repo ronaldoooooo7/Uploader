@@ -3,7 +3,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
-from tests.conftest import GIB, MIB, start_payload
+from tests.conftest import GIB, MIB, client_for, start_payload
 from uploads.models import UploadedFile, UploadState
 from uploads.storage import Capacity
 
@@ -48,6 +48,9 @@ def test_display_name_is_kept_when_given(auth_api):
         ({"tags": "not-a-list"}, "tags"),
         ({"tags": ["x" * 101]}, "tags"),
         ({"last_modified": None}, "last_modified"),
+        ({"sha256": None}, "sha256"),
+        ({"sha256": "g" * 64}, "sha256"),
+        ({"sha256": "a" * 64 + "\n"}, "sha256"),
     ],
 )
 def test_start_validation(auth_api, overrides, field):
@@ -62,6 +65,39 @@ def test_start_validation(auth_api, overrides, field):
 
 def test_start_requires_login(api):
     assert start(api).status_code == 401
+
+
+def test_upload_config_matches_server_extensions(api, auth_api, upload_settings):
+    assert api.get("/api/uploads/config/").status_code == 401
+    upload_settings(ALLOWED_EXTENSIONS=[".CSV", "txt"])
+    assert auth_api.get("/api/uploads/config/").json()["allowed_extensions"] == ["csv", "txt"]
+    upload_settings(ALLOWED_EXTENSIONS=[])
+    assert auth_api.get("/api/uploads/config/").json()["allowed_extensions"] is None
+
+
+@pytest.mark.parametrize("state", [UploadState.UPLOADING, UploadState.PAUSED, UploadState.READ_DONE])
+def test_duplicates_are_rejected_before_multipart(auth_api, other_user, storage, state):
+    digest = "a" * 64
+    accepted = start(auth_api, sha256=digest.upper())
+    assert accepted.status_code == 201
+    row = UploadedFile.objects.get(pk=accepted.json()["upload"]["id"])
+    assert row.sha256 == digest
+    UploadedFile.objects.filter(pk=row.pk).update(state=state)
+    storage.fail.add("create_multipart")
+
+    duplicate = start(client_for(other_user), filename="renamed.bin", sha256=digest)
+    assert duplicate.status_code == 409
+    assert duplicate.json()["code"] == "duplicate_upload"
+    assert len(storage.uploads) == UploadedFile.objects.count() == 1
+
+
+def test_same_name_and_expired_digest_can_be_uploaded(auth_api):
+    digest = "b" * 64
+    first = start(auth_api, sha256=digest)
+    assert first.status_code == 201
+    assert start(auth_api, sha256="c" * 64).status_code == 201
+    UploadedFile.objects.filter(pk=first.json()["upload"]["id"]).update(state=UploadState.EXPIRED)
+    assert start(auth_api, sha256=digest).status_code == 201
 
 
 def test_fourth_simultaneous_upload_is_refused(auth_api):

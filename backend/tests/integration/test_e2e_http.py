@@ -4,6 +4,7 @@ ensure_admin + ensure_bucket), the way the UI will use it."""
 import json
 import os
 import re
+from hashlib import sha256
 from uuid import uuid4
 
 import pytest
@@ -71,13 +72,11 @@ def test_admin_from_env_can_log_in(http, token):
 
 def test_upload_through_the_running_stack(http, token):
     content = os.urandom(6 * MIB)
-    status, started = call(
-        http,
-        "POST",
-        "/api/uploads/",
-        token,
-        {"filename": "e2e.bin", "size": len(content), "last_modified": 1, "priority": 10, "tags": ["e2e"]},
-    )
+    payload = {
+        "filename": "e2e.bin", "size": len(content), "last_modified": 1,
+        "priority": 10, "tags": ["e2e"], "sha256": sha256(content).hexdigest(),
+    }
+    status, started = call(http, "POST", "/api/uploads/", token, payload)
     assert status == 201, started
     upload = started["upload"]
     status, signed = call(http, "POST", f"/api/uploads/{upload['id']}/parts/", token, {"part_numbers": [1, 2]})
@@ -88,6 +87,8 @@ def test_upload_through_the_running_stack(http, token):
     status, done = call(http, "POST", f"/api/uploads/{upload['id']}/complete/", token)
     assert status == 200, done
     assert done["upload"]["state"] == "queued"
+    status, duplicate = call(http, "POST", "/api/uploads/", token, {**payload, "filename": "renamed.bin"})
+    assert status == 409 and duplicate["code"] == "duplicate_upload"
     status, history = call(http, "GET", "/api/uploads/?state=queued", token)
     assert status == 200 and any(r["id"] == upload["id"] for r in history["results"])
 
@@ -187,7 +188,10 @@ def test_reader_flow_through_the_running_stack(http, token):
     content = os.urandom(MIB)
     status, started = call(
         http, "POST", "/api/uploads/", token,
-        {"filename": "reader-e2e.bin", "size": len(content), "last_modified": 2, "priority": 10, "tags": []},
+        {
+            "filename": "reader-e2e.bin", "size": len(content), "last_modified": 2,
+            "priority": 10, "tags": [], "sha256": sha256(content).hexdigest(),
+        },
     )
     assert status == 201, started
     ours = started["upload"]["id"]
@@ -234,12 +238,13 @@ def test_deactivation_revokes_presigned_part_and_preserves_completed_upload(http
     assert status == 200, session
     access = session["access"]
 
-    content = os.urandom(MIB)
     ids = []
     signed_urls = []
     for filename in ("retained.bin", "revoked.bin"):
+        content = os.urandom(MIB)
         status, started = call(http, "POST", "/api/uploads/", access, {
             "filename": filename, "size": len(content), "last_modified": 1, "priority": 1,
+            "sha256": sha256(content).hexdigest(),
         })
         assert status == 201, started
         upload_id = started["upload"]["id"]

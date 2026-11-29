@@ -1,10 +1,12 @@
 import { InboxOutlined } from "@ant-design/icons";
 import { Alert, Button, Form, Input, InputNumber, Modal, Select, Typography, Upload } from "antd";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { describeError } from "@/lib/api-error";
 import { formatBytes, SEP } from "@/utils/format";
 
+import { useUploadConfig } from "../api/get-upload-config";
+import { fileSha256 } from "../utils/file-sha256";
 import { startUpload } from "../utils/upload-runner";
 
 interface UploadFormValues {
@@ -23,7 +25,14 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
   const [form] = Form.useForm<UploadFormValues>();
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<"hashing" | "starting" | null>(null);
+  const hashJob = useRef<AbortController | null>(null);
+  const config = useUploadConfig(open);
+  const configReady = config.isSuccess && !config.isFetching;
+  const extensions = config.data?.allowed_extensions;
+  const accept = extensions?.map((ext) => `.${ext}`).join(",");
+
+  useEffect(() => () => hashJob.current?.abort(), []);
 
   const close = () => {
     form.resetFields();
@@ -32,7 +41,14 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
     onClose();
   };
 
+  const cancel = () => {
+    if (phase === "starting") return;
+    hashJob.current?.abort();
+    close();
+  };
+
   const submit = async () => {
+    if (!configReady || hashJob.current) return;
     let values: UploadFormValues;
     try {
       values = await form.validateFields();
@@ -43,20 +59,31 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
       setError("Choose a file to upload.");
       return;
     }
-    setBusy(true);
+    if (hashJob.current) return;
+    const job = new AbortController();
+    hashJob.current = job;
+    setPhase("hashing");
     setError("");
     try {
-      await startUpload(file, {
-        display_name: values.display_name?.trim() ?? "",
-        tags: values.tags ?? [],
-        priority: values.priority,
-      });
+      const sha256 = await fileSha256(file, job.signal);
+      job.signal.throwIfAborted();
+      setPhase("starting");
+      await startUpload(
+        file,
+        {
+          display_name: values.display_name?.trim() ?? "",
+          tags: values.tags ?? [],
+          priority: values.priority,
+        },
+        sha256,
+      );
       onStarted();
       close();
     } catch (startError) {
-      setError(describeError(startError));
+      if (!job.signal.aborted) setError(describeError(startError));
     } finally {
-      setBusy(false);
+      hashJob.current = null;
+      setPhase(null);
     }
   };
 
@@ -64,22 +91,47 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
     <Modal
       title="Upload a file"
       open={open}
-      onCancel={close}
+      onCancel={cancel}
+      closable={phase !== "starting"}
       destroyOnHidden
       footer={[
-        <Button key="cancel" onClick={close}>
+        <Button key="cancel" disabled={phase === "starting"} onClick={cancel}>
           Cancel
         </Button>,
-        <Button key="start" type="primary" loading={busy} onClick={() => void submit()}>
-          Start upload
+        <Button
+          key="start"
+          type="primary"
+          disabled={!configReady}
+          loading={phase !== null}
+          onClick={() => void submit()}
+        >
+          {phase === "hashing" ? "Checking for duplicates..." : "Start upload"}
         </Button>,
       ]}
     >
       {error && <Alert type="error" title={error} showIcon style={{ marginBottom: 16 }} role="alert" />}
+      {config.isError && (
+        <Alert
+          type="error"
+          title="Could not load the allowed file types."
+          action={<Button onClick={() => void config.refetch()}>Retry</Button>}
+          showIcon
+          style={{ marginBottom: 16 }}
+        />
+      )}
       <Upload.Dragger
+        accept={accept}
+        disabled={!configReady || phase !== null}
         multiple={false}
         showUploadList={false}
         beforeUpload={(picked) => {
+          const dot = picked.name.lastIndexOf(".");
+          const extension = dot === -1 ? "" : picked.name.slice(dot + 1).toLowerCase();
+          if (extensions && !extensions.includes(extension)) {
+            setFile(null);
+            setError(`This file type is not allowed. Choose a file ending in ${accept}.`);
+            return Upload.LIST_IGNORE;
+          }
           setFile(picked);
           setError("");
           return false; // uploaded by the engine, in parts, straight to storage
@@ -98,7 +150,9 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
             </Typography.Text>
           </>
         ) : (
-          <p className="ant-upload-text">Click or drag a file here</p>
+          <p className="ant-upload-text">
+            {config.isFetching ? "Loading allowed file types..." : "Click or drag a file here"}
+          </p>
         )}
       </Upload.Dragger>
       <Form form={form} layout="vertical" style={{ marginTop: 16 }} requiredMark>
