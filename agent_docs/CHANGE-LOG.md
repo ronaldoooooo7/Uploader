@@ -4,6 +4,32 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-29 — Documentation consolidation
+
+### Changed
+
+- Consolidated the agent documentation into four Markdown files and updated repository references to `CHANGE-LOG.md`.
+- Moved the audit specification and its acceptance checklist into `PROJECT.md`. Combined environment and testing instructions in `OPERATIONS.md`.
+- Updated the root README and added setup and test guides for the frontend and backend.
+- Documented every Makefile target in the root README, including environment files and the effects of cleanup commands.
+
+### Removed
+
+- Removed the tracked `test_results/` placeholder. Test runners create the ignored directory when they write reports.
+
+### Decisions
+
+- D67 records the owner's requested structure.
+- The owner approved merging the documentation branch into `develop` on 2026-11-29.
+
+### Tests
+
+- Checked the Markdown file count, local references, and preservation of the Reader contract and HTML reference.
+
+### Next
+
+- Review the proposed historical cuts before removing content.
+
 ## 2026-11-28 — Phase 12 — Upload file checks
 
 ### Added
@@ -111,7 +137,7 @@ Owner: "add username and password" — changes the metadata-only rule (R3 confli
 
 ### Next
 
-- Production Elasticsearch, audit screenshots and full Compose startup remain environment-dependent checks. See [the Phase 2 checklist review](audit-phase-2-review.md).
+- Production Elasticsearch, audit screenshots and full Compose startup remain environment-dependent checks. See [the Phase 2 checklist review](PROJECT.md#phase-2-review-snapshot).
 
 ## 2026-11-28 — Phase 11 — Target List column separation
 
@@ -169,7 +195,7 @@ Owner: "add username and password" — changes the metadata-only rule (R3 confli
 
 ### Next
 
-- Continue the remaining reference and server-side filtering gaps documented in [the Phase 2 checklist review](audit-phase-2-review.md). The branch is uncommitted and unpushed.
+- Continue the remaining reference and server-side filtering gaps documented in [the Phase 2 checklist review](PROJECT.md#phase-2-review-snapshot). The branch is uncommitted and unpushed.
 
 ## 2026-11-25 — Phase 11 — Connector review and narrow-screen verification
 
@@ -263,7 +289,7 @@ Owner: "add username and password" — changes the metadata-only rule (R3 confli
 ### Added and changed
 
 - Added 51 backend unit/database cases, two backend real-service integration cases, and 22 frontend cases. Corrected older Reader integration tests to distinguish object keys from database UUIDs and made the grid date-picker test independent of the current month.
-- Added repeatable coverage measurements with coverage.py and Vitest V8. The per-feature audit and reproduction commands are in `testing.md`.
+- Added repeatable coverage measurements with coverage.py and Vitest V8. The per-feature audit and reproduction commands are in [testing guide](OPERATIONS.md#testing).
 
 ### Decisions
 
@@ -327,7 +353,7 @@ Owner: "add username and password" — changes the metadata-only rule (R3 confli
 - Adapted navigation, account controls, card headers and authentication pages for narrow screens; added a keyboard skip link and visible link focus.
 - Rebuilt the preview served on port 8081 without changing environment files or restarting databases.
 - Follow-up UI audit: strengthened input/placeholder/sorter contrast; explicitly set semantic status backgrounds; restored the original 14px base size while keeping the font family. Added page headings, persistent shared filter labels, balanced summary columns, responsive slider rows, clearer modal sections, larger touch targets and reduced-motion support.
-- Fixed the crowded Priority header and contained long Elastic values within the table. Detailed findings and measured color ratios are in `ui_design_audit.md`.
+- Fixed the crowded Priority header and contained long Elastic values within the table. Detailed findings and measured color ratios are in [legacy UI design audit](PROJECT.md#legacy-ui-design-audit).
 
 ### Decisions
 - D54 / F-UI-4 record the owner's presentation-only scope.
@@ -438,7 +464,7 @@ Owner request: provide separate, complete envs for two cases (full project in Do
 ## 2026-11-15 — docker compose up works with the dev-machine .env (D47)
 
 Owner: "I can't bring the project up with docker compose; it stays on the backend." The stack
-came up on this Linux box (which is not the Windows weak dev machine in `dev_environment.md`),
+came up on this Linux box (which is not the Windows weak dev machine in [development environment](OPERATIONS.md#development-environment)),
 and the backend container went unhealthy twice.
 
 ### Root cause
@@ -478,7 +504,7 @@ Vite on the host) instead of for Docker:
 - Owner: on the strong machine (Ubuntu 24.04 + Docker), `docker compose up -d --build` should now
   work with the existing `.env` **if** its `POSTGRES_HOST` / `MINIO_ENDPOINT` / MinIO credentials
   are the Docker values; otherwise source `.env.docker` first. Note this box is not the Windows
-  weak dev machine, so the `dev_environment.md` Windows commands do not apply here.
+  weak dev machine, so the [development environment](OPERATIONS.md#development-environment) Windows commands do not apply here.
 - Still open from earlier: fill `UPLOAD_ALLOWED_EXTENSIONS` in `.env`; decide whether to close
   MinIO 9000 to the host; the lost root-level stack docs (`.md`) — rewrite on request.
 
@@ -912,7 +938,7 @@ in PostgreSQL; merge `01_clarifications.md` and `reader_contract.md` into `PROJE
 ### Tests
 - Run 3 (`test_results3.zip`): 200/200 passed — Phase 3 against real Elasticsearch 8.19.23 and 9.5.5.
 - Run 4 (`test_results4.zip`): backend 202/202 + frontend 23/23 passed, exit code 0 — Phase 4 UI
-  through nginx. Details in `testing.md`. No fixes were needed.
+  through nginx. Details in [testing guide](OPERATIONS.md#testing). No fixes were needed.
 
 ### Next
 - Owner: manual check on a real server (`docker compose up -d --build`, real upload in a browser,
@@ -997,7 +1023,7 @@ The owner asked to start Phase 4 before sending the Phase 3 results ("I will sen
 
 ### Tests
 - `test_results.zip` (04:55): **150/150 passed** (131 unit + 19 integration), no warnings.
-  Details in `testing.md`. Phases 1 and 2 marked done in `PROJECT.md` §11.
+  Details in [testing guide](OPERATIONS.md#testing). Phases 1 and 2 marked done in `PROJECT.md` §11.
 
 ### Next
 - Phase 3. The owner did not answer the Elasticsearch version/auth question (the other services that
@@ -1009,7 +1035,7 @@ The owner asked to start Phase 4 before sending the Phase 3 results ("I will sen
 ## 2026-11-07 — Phase 2 — reader queue (+ fixes from strong-machine run 1)
 
 ### Strong-machine run 1 (Phase 1) — reviewed
-- 101 tests: 96 passed, 5 failed. All 13 integration tests passed (details in `testing.md`).
+- 101 tests: 96 passed, 5 failed. All 13 integration tests passed (details in [testing guide](OPERATIONS.md#testing)).
 - The 5 failures were unit tests reading the test container's `UPLOAD_PART_SIZE_MB=5`; the app was
   fine. **Fixed:** `tests/unit/conftest.py` pins `UPLOADS` and `READER` for every unit test. Verified
   locally with the container's env values.
@@ -1065,7 +1091,7 @@ The owner asked to start Phase 4 before sending the Phase 3 results ("I will sen
   end-to-end over HTTP against the running backend).
 - `.env.example`: `MINIO_IMAGE`, `MINIO_STALE_UPLOADS_EXPIRY`, `MINIO_DATA_DIR`, `POSTGRES_DATA_DIR`,
   `UPLOAD_HEARTBEAT_SECONDS`, `LOG_LEVEL`.
-- `agent_docs/testing.md`.
+- [testing guide](OPERATIONS.md#testing).
 
 ### Decisions
 - D22–D25 from round 3 (priority 10 = highest, `file_id`, reader keeps `done` 30 days, no change on
@@ -1100,7 +1126,7 @@ The owner asked to start Phase 4 before sending the Phase 3 results ("I will sen
 - Portable Node.js 22.23.4 LTS in `C:\Users\moris110\tools\node-v22.23.4-win-x64` (SHA-256 verified).
 - PostgreSQL data folder `.local/pgdata` with minimal settings; app database created.
 - Root `.env` for this machine (git-ignored): `POSTGRES_HOST=localhost`, random `POSTGRES_PASSWORD`.
-- `agent_docs/dev_environment.md` — versions, locations, start/stop commands.
+- [development environment](OPERATIONS.md#development-environment) — versions, locations, start/stop commands.
 
 ### Decisions
 - D20: reader states are only `reading` / `done`; no read failure (round 2).
@@ -1122,7 +1148,7 @@ The owner asked to start Phase 4 before sending the Phase 3 results ("I will sen
 
 ### Added
 - Git repository initialized (branch `main`). **Nothing committed** (R9).
-- `agent_docs/00_original_brief.md` — owner's first request, verbatim.
+- [original owner brief](PROJECT.md#original-owner-brief-2026-11-07) — owner's first request, verbatim.
 - `agent_docs/01_clarifications.md` — round-1 questions, owner's verbatim answers, interpretation.
 - `agent_docs/PROJECT.md` — purpose, rules R1–R14, requirements, decisions D1–D19,
   architecture, domain model draft, API draft, reader contract draft, phases, open questions.

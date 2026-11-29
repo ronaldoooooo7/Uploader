@@ -24,8 +24,7 @@ staticfiles/
 media/
 
 # Test output from the strong machine (and the archives used to move it / the project)
-test_results/*
-!test_results/.gitkeep
+/test_results/
 /test_results*.zip
 *.tar.gz
 

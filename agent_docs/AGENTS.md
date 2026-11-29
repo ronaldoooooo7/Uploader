@@ -9,11 +9,9 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
 2. `agent_docs/PROJECT.md` — the single source of truth: rules (R*), exact features (F-*), the reader
    contract (§4 — shared with the reader team; change it only with the owner's approval), decisions
    (D*), open questions (OQ*), phase status.
-3. `agent_docs/change_log.md` — latest entry first; its **Next** section says where work stopped.
-4. `agent_docs/dev_environment.md` — development setup, RAM monitoring and PostgreSQL commands.
-   `agent_docs/testing.md` — how tests are organized and run, and the
-   log of test runs received from the owner.
-5. When intent is unclear: `00_original_brief.md` (owner's first request, verbatim).
+3. [CHANGE-LOG.md](CHANGE-LOG.md) records recent work and next steps.
+4. [OPERATIONS.md](OPERATIONS.md) covers setup, RAM monitoring, PostgreSQL, test commands and test results.
+5. When you need the audit specification or the original request, see the [audit appendix](PROJECT.md#appendix-a-audit-management-console) or [original owner brief](PROJECT.md#original-owner-brief-2026-11-07) in `PROJECT.md`.
 
 ## 2. Golden rules (full list: PROJECT.md §2)
 
@@ -53,7 +51,7 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
    answered items from the open questions (§11). There is no separate Q&A file.
 4. Implement only what is clear. Keep changes small and in the phase's scope.
 5. Run the relevant static, unit, integration and end-to-end checks locally when tooling and RAM permit.
-6. Update `change_log.md` (format in §6) and the phase table in `PROJECT.md` §11.
+6. Update `CHANGE-LOG.md` (format in §6) and the phase table in `PROJECT.md` §10.
 7. Report to the owner what changed, what was verified, what was not, and what you need from them.
 
 ## 5. Docker and end-to-end verification (R7, R10, D18)
@@ -66,11 +64,11 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
    cp .env.example .env
    docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from tests
    ```
-4. Review `test_results/`, fix failures, and record the run in `change_log.md` (environment,
+4. Review `test_results/`, fix failures, and record the run in `CHANGE-LOG.md` (environment,
    pass/fail counts, and fixes).
 5. Images must build with the mirror settings in `.env` (D17) — internet access may be limited.
 
-## 6. change_log.md format
+## 6. CHANGE-LOG.md format
 
 Newest entry on top:
 
@@ -102,6 +100,6 @@ Newest entry on top:
 
 ## 8. Before you end a session
 
-- `change_log.md` has an entry for your work with a correct **Next** section.
+- `CHANGE-LOG.md` has an entry for your work with a correct **Next** section.
 - `PROJECT.md` phase table and open questions are current.
 - Nothing was committed unless the owner asked.
