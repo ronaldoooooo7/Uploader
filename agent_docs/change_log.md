@@ -4,6 +4,28 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-28 — Phase 12 — Upload file checks
+
+### Added
+
+- The new-upload picker loads `UPLOAD_ALLOWED_EXTENSIONS` from Django and uses it in the native file picker. The server still enforces the extension rule.
+- The browser computes SHA-256 in a cancellable worker before opening the multipart session. Django checks for an existing digest under the upload-slot lock, and PostgreSQL enforces uniqueness across accounts.
+
+### Decisions
+
+- D44 and D66. Expired sessions release their digest so the same file can be retried. Existing uploads can still be read or resumed with a null digest. PostgreSQL compares the digest supplied at upload start.
+
+### Tests
+
+- `npm run check` passed with 93 frontend tests. The production frontend build passed.
+- Windows with native PostgreSQL on port 5432. All 277 backend unit tests passed. The HTTP integration test used a disposable PostgreSQL database and MinIO bucket and confirmed duplicate rejection after a successful multipart upload.
+- Chrome verified the picker, rejection of a disallowed extension, and the computed hash across multiple chunks. Docker Compose was unavailable.
+- The local review preview runs at `http://127.0.0.1:8097/` with the existing PostgreSQL and MinIO services. Applied the upload migration and verified the authenticated picker in Chrome with the preview-only `csv,txt` override.
+
+### Next
+
+- The owner verified the picker and duplicate check in the browser and approved merging `codex/upload-file-preflight` into `develop`. Deploy the backend migration and updated frontend together because new upload starts require `sha256`.
+
 ## 2026-11-22 — Phase 4 — Restore the Docker environment
 
 ### Fixed

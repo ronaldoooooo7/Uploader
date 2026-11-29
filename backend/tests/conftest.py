@@ -1,4 +1,5 @@
 import os
+from hashlib import sha256
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -63,6 +64,7 @@ def start_payload(**overrides):
         "size": 40 * MIB,
         "last_modified": 1_700_000_000_000,
         "priority": 5,
+        "sha256": sha256(os.urandom(32)).hexdigest(),
         "tags": ["a", "b"],
     }
     payload.update(overrides)
