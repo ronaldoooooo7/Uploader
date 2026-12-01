@@ -1,4 +1,33 @@
+from types import SimpleNamespace
+
 import pytest
+from rest_framework.test import APIRequestFactory, force_authenticate
+
+from core.audit_views import edit_enrichment
+
+
+def test_enrichment_patch_forwards_only_allowed_fields(monkeypatch):
+    calls = []
+
+    def engine_patch(method, resource, *, payload):
+        calls.append((method, resource, payload))
+        return {"company": "New Company", "language": None, "business": "Retail", "nationality": "US"}
+
+    monkeypatch.setattr("core.audit_views.engine_client.request", engine_patch)
+    factory = APIRequestFactory()
+
+    def patch(data, *, administrator):
+        request = factory.patch("/", data, format="json")
+        force_authenticate(request, user=SimpleNamespace(is_authenticated=True, is_superuser=administrator))
+        return edit_enrichment(request, target_id="fixture.test")
+
+    assert patch({"company": "New Company"}, administrator=False).status_code == 403
+    assert patch({"enrichStatus": "done"}, administrator=True).status_code == 400
+    assert patch({"language": "x" * 51}, administrator=True).status_code == 400
+    assert calls == []
+    saved = patch({"company": "New Company", "language": None}, administrator=True)
+    assert saved.status_code == 200 and saved.data["company"] == "New Company"
+    assert calls == [("PATCH", "domains/fixture.test/", {"company": "New Company", "language": None})]
 
 
 @pytest.mark.django_db
@@ -9,7 +38,6 @@ import pytest
     ("post", "/api/audit/sample/queue/"),
     ("post", "/api/audit/sample/targets/example.test/comments/"),
     ("patch", "/api/audit/sample/targets/example.test/comments/sc-1/"),
-    ("patch", "/api/audit/targets/example.test/enrichment/"),
     ("patch", "/api/audit/subdomains/example.test/login-page/"),
     ("patch", "/api/audit/subdomains/example.test/technologies/"),
 ])

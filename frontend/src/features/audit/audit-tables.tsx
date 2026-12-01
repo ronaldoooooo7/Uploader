@@ -17,6 +17,7 @@ import {
   Col,
   Space,
   Statistic,
+  Table,
   Tag,
   Typography,
 } from "antd";
@@ -86,6 +87,7 @@ function Nationality({ value }: { value: string | null }) {
 const stageOrder: Record<string, number> = { running: 0, queued: 1, done: 2 };
 function auditDate(value: string | null) {
   if (!value) return "\u2014";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return <time dateTime={value}>{value}</time>;
   const timestamp = new Date(value);
   if (Number.isNaN(timestamp.getTime())) return "\u2014";
   const pad = (value: number) => String(value).padStart(2, "0");
@@ -893,6 +895,14 @@ export function TargetProfile({ domain }: { domain: string }) {
   const { records, comments } = useAuditSample().data;
   const query = useAuditTarget(domain);
   if (query.isPending) return <Typography.Text>Loading target profile&hellip;</Typography.Text>;
+  if (query.isError && !("status" in query.error && query.error.status === 404))
+    return (
+      <Alert
+        type="error"
+        title="Could not load target profile"
+        action={<Button onClick={() => void query.refetch()}>Retry</Button>}
+      />
+    );
   const target = query.data?.target;
   if (!target)
     return (
@@ -908,7 +918,7 @@ export function TargetProfile({ domain }: { domain: string }) {
     : targetJobs.some((row) => row.stage === "queued")
       ? "queued"
       : "done";
-  const sum = (field: "total" | "checked" | "unchecked" | "valid" | "invalid") =>
+  const sum = (field: "total" | "checked" | "valid") =>
     targetJobs.reduce((count, row) => count + (row[field] ?? 0), 0);
   return (
     <Flex vertical gap={16}>
@@ -966,14 +976,7 @@ export function TargetProfile({ domain }: { domain: string }) {
         </Space>
         <ProfileTechnologies target={target} />
       </Card>
-      <Card
-        title="Audit Results"
-        extra={
-          targetJobs.length > 0 && (
-            <Link to={href(paths.app.audits.path, { target: domain })}>View in Audit Monitor &rarr;</Link>
-          )
-        }
-      >
+      <Card title="Audit Results">
         {!targetJobs.length ? (
           <Flex vertical gap={8}>
             <span>
@@ -991,27 +994,24 @@ export function TargetProfile({ domain }: { domain: string }) {
           <Flex vertical gap={10}>
             <Space>
               <Status value={stage} />
-              <span>{targetJobs.length} login pages</span>
+              <span>{targetJobs.length} audit jobs</span>
             </Space>
             {!hasRun ? (
               <Typography.Text>
-                {targetJobs.length} login pages queued &middot; Top priority P
+                {targetJobs.length} audit jobs queued &middot; Top priority P
                 {Math.max(...targetJobs.map((job) => job.priority))}. Results appear once execution begins.
               </Typography.Text>
             ) : (
               <>
                 <Typography.Text>
-                  {sum("checked")} / {sum("total")} checked
+                  {sum("checked")} / {sum("total")} processed
                 </Typography.Text>
                 <Progress percent={Math.round((100 * sum("checked")) / (sum("total") || 1))} />
                 <Row gutter={[12, 12]}>
-                  {(["checked", "unchecked", "invalid", "valid"] as const).map((bucket) => (
+                  {(["checked", "valid"] as const).map((bucket) => (
                     <Col key={bucket} xs={12} md={6}>
                       <Card size="small">
-                        <Statistic
-                          title={bucket.charAt(0).toUpperCase() + bucket.slice(1)}
-                          value={sum(bucket)}
-                        />
+                        <Statistic title={bucket === "checked" ? "Processed" : "Valid"} value={sum(bucket)} />
                         <Link target="_blank" rel="noreferrer" to={recordLink(domain, bucket)}>
                           More info
                         </Link>
@@ -1024,7 +1024,24 @@ export function TargetProfile({ domain }: { domain: string }) {
           </Flex>
         )}
       </Card>
-      {hasRun && <JobList domain={domain} />}
+      {targetJobs.length > 0 && (
+        <Card title="Audit History">
+          <Table<Job>
+            rowKey="id"
+            dataSource={targetJobs}
+            pagination={{ pageSize: 10 }}
+            scroll={{ x: 760 }}
+            columns={[
+              { title: "Subdomain", dataIndex: "subdomain" },
+              { title: "Status", render: (_, job) => <Status value={job.stage} /> },
+              { title: "Priority", dataIndex: "priority" },
+              { title: "Created", render: (_, job) => auditDate(job.createdAt) },
+              { title: "Started", render: (_, job) => auditDate(job.startedAt) },
+              { title: "Ended", render: (_, job) => auditDate(job.endedAt) },
+            ]}
+          />
+        </Card>
+      )}
       <AuditGrid<Target["subdomains"][number]>
         title="Subdomains & Login Pages"
         searchPlaceholder="Filter subdomains, URLs, or tech&hellip;"

@@ -4,6 +4,7 @@ from time import perf_counter
 from django.conf import settings
 from django.db.models import Case, Count, Exists, F, Func, IntegerField, Min, OuterRef, Q, TextField, Value, When
 from django.db.models.functions import Cast, Coalesce
+from django.http import QueryDict
 from django.utils.dateparse import parse_datetime
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import generics, serializers
@@ -16,6 +17,8 @@ from core.exceptions import ApiError
 from core.openapi import error
 from elastic.client import ElasticError
 from .elastic_metadata import metadata_summary, read_metadata, record_counts, total_records
+from .engine_profile import get_profile
+from . import engine_tables
 from .models import AuditOutcome, LoginPage, SampleRecord, Subdomain, SubdomainComment, Target
 from .query_filters import advanced_queryset, filter_budget
 
@@ -52,6 +55,8 @@ class TargetList(generics.ListAPIView):
     ordering_fields = ["domain", "suffix", "business", "company", "nationality", "language", "discovered_at"]
 
     def get_queryset(self):
+        if not settings.ALLOW_TEST_FIXTURES:
+            return self.queryset.none()
         rows = super().get_queryset()
         if self.request.query_params.get("loginPages") == "present":
             rows = rows.filter(subdomains__login_pages__isnull=False).distinct()
@@ -80,6 +85,8 @@ class OutcomeList(generics.ListAPIView):
     ordering_fields = ["created_at", "started_at", "ended_at", "priority", "total", "valid"]
 
     def get_queryset(self):
+        if not settings.ALLOW_TEST_FIXTURES:
+            return self.queryset.none()
         rows = super().get_queryset()
         if stage := self.request.query_params.get("stage"):
             rows = rows.filter(stage=stage)
@@ -164,8 +171,26 @@ class ConsoleSnapshot(APIView):
     }), 503: error("Audit data source is unavailable.")})
     def get(self, request):
         source = credential_source()
+        if not settings.ALLOW_TEST_FIXTURES:
+            targets = engine_tables.target_rows(QueryDict("loginPages=all"))
+            audits, stages = engine_tables.filter_audits(engine_tables.audit_rows(), QueryDict())
+            try:
+                count = total_records()
+            except ElasticError:
+                count = None
+            response = Response({
+                "source": source, "targets": targets[:250], "audits": audits[:500],
+                "records": [], "comments": {},
+                "counts": {"targets": len(targets), "records": count, "jobs": len(audits),
+                           "stages": dict(stages)},
+            })
+            response["Cache-Control"] = "private, no-store"
+            return response
+        targets = TARGETS
+        outcomes = OUTCOMES
+        comment_rows = SubdomainComment.objects.all()
         comments = {}
-        for comment in SubdomainComment.objects.select_related("subdomain__target").order_by("-timestamp")[:1000]:
+        for comment in comment_rows.select_related("subdomain__target").order_by("-timestamp")[:1000]:
             subdomain = comment.subdomain
             key = f"{subdomain.target.domain}::{subdomain.hostname}"
             comments.setdefault(key, []).append({
@@ -173,18 +198,18 @@ class ConsoleSnapshot(APIView):
             })
         # The sample population is finite. Never aggregate a live index in a browser bootstrap.
         rows = SAMPLE_RECORDS.order_by("reference")[:1000] if source == "sample" else []
-        stages = dict(OUTCOMES.order_by().values_list("stage").annotate(count=Count("pk")))
+        stages = dict(outcomes.order_by().values_list("stage").annotate(count=Count("pk")))
         try:
             count = SAMPLE_RECORDS.count() if source == "sample" else total_records()
         except ElasticError:
             count = None
         response = Response({
             "source": source,
-            "targets": [target_data(target) for target in TARGETS[:250]],
-            "audits": [job_data(outcome) for outcome in OUTCOMES[:500]],
+            "targets": [target_data(target) for target in targets[:250]],
+            "audits": [job_data(outcome) for outcome in outcomes[:500]],
             "records": [sample_data(row) for row in rows],
             "comments": comments,
-            "counts": {"targets": TARGETS.count(), "records": count, "jobs": sum(stages.values()), "stages": stages},
+            "counts": {"targets": targets.count(), "records": count, "jobs": sum(stages.values()), "stages": stages},
         })
         response["Cache-Control"] = "private, no-store"
         return response
@@ -351,17 +376,16 @@ class TargetProfileView(generics.RetrieveAPIView):
         "audits": serializers.ListField(child=serializers.DictField()),
     })})
     def get(self, request, *args, **kwargs):
-        target = self.get_object()
-        audits = OUTCOMES.filter(login_page__subdomain__target=target)[:500]
+        target, audits = get_profile(kwargs["domain"])
+        domain = target["domain"]
         if credential_source() == "sample":
-            count = SAMPLE_RECORDS.filter(login_page__subdomain__target=target).count()
+            count = SAMPLE_RECORDS.filter(login_page__subdomain__target__domain=domain).count()
         else:
             try:
-                count = record_counts([target.domain]).get(target.domain)
+                count = record_counts([domain]).get(domain)
             except ElasticError:
                 count = None
-        return Response({"target": {**target_data(target), "recordCount": count},
-                         "audits": [job_data(job) for job in audits]})
+        return Response({"target": {**target, "recordCount": count}, "audits": audits})
 
 
 class CommentSerializer(serializers.ModelSerializer):
@@ -378,6 +402,8 @@ class SubdomainComments(generics.ListAPIView):
     queryset = SubdomainComment.objects.order_by("-timestamp", "pk")
 
     def get_queryset(self):
+        if not settings.ALLOW_TEST_FIXTURES:
+            return self.queryset.none()
         return super().get_queryset().filter(subdomain__hostname__iexact=self.kwargs["hostname"])
 
 
@@ -441,6 +467,19 @@ class ConsoleTargetList(TargetList):
     })})
     def list(self, request, *args, **kwargs):
         started = perf_counter()
+        if not settings.ALLOW_TEST_FIXTURES:
+            rows = engine_tables.target_rows(request.query_params)
+            needs_counts = "record_count" in (
+                request.query_params.get("advanced", "") + request.query_params.get("ordering", "")
+            )
+            if needs_counts:
+                self._add_record_counts(rows)
+            page = self.paginate_queryset(engine_tables.filter_targets(rows, request.query_params))
+            if not needs_counts:
+                self._add_record_counts(page)
+            response = self.get_paginated_response(page)
+            response.data["elapsedMs"] = round((perf_counter() - started) * 1000)
+            return response
         live = credential_source() == "elastic"
         with filter_budget(bool(request.query_params.get("advanced"))):
             rows = self.filter_queryset(self.get_queryset())
@@ -457,6 +496,15 @@ class ConsoleTargetList(TargetList):
         ])
         response.data["elapsedMs"] = round((perf_counter() - started) * 1000)
         return response
+
+    @staticmethod
+    def _add_record_counts(rows):
+        try:
+            counts = record_counts([row["domain"] for row in rows]) if rows else {}
+        except ElasticError:
+            counts = {}
+        for row in rows:
+            row["recordCount"] = counts.get(row["domain"])
 
 
 class AuditOutcomeOrdering(OrderingFilter):
@@ -486,7 +534,8 @@ class ConsoleOutcomeList(OutcomeList):
 
     def get_queryset(self):
         params = self.request.query_params
-        rows = self.queryset.all().annotate(stage_order=Case(
+        queryset = self.queryset if settings.ALLOW_TEST_FIXTURES else self.queryset.none()
+        rows = queryset.annotate(stage_order=Case(
             When(stage="running", then=Value(0)), When(stage="queued", then=Value(1)),
             default=Value(2), output_field=IntegerField(),
         ), processed_at=Coalesce("ended_at", "started_at", "created_at"),
@@ -542,6 +591,12 @@ class ConsoleOutcomeList(OutcomeList):
     })})
     def list(self, request, *args, **kwargs):
         started = perf_counter()
+        if not settings.ALLOW_TEST_FIXTURES:
+            rows, stages = engine_tables.filter_audits(engine_tables.audit_rows(), request.query_params)
+            response = self.get_paginated_response(self.paginate_queryset(rows))
+            response.data["stages"] = dict(stages)
+            response.data["elapsedMs"] = round((perf_counter() - started) * 1000)
+            return response
         rows = self.filter_queryset(self.get_queryset())
         stages = {row["stage"]: row["count"] for row in rows.order_by().values("stage").annotate(count=Count("pk"))}
         stages["all"] = sum(stages.values())

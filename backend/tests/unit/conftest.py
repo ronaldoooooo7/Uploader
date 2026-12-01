@@ -49,6 +49,7 @@ UNIT_ELASTIC = {
 
 @pytest.fixture(autouse=True)
 def fixed_upload_settings(settings):
+    settings.ALLOW_TEST_FIXTURES = True
     settings.UPLOADS = dict(UNIT_UPLOADS)
     settings.READER = dict(UNIT_READER)
     settings.ELASTIC = dict(UNIT_ELASTIC)

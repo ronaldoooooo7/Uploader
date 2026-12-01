@@ -67,8 +67,11 @@ export function useAuditSample() {
       }
       client.setQueryData(["audit-tracked-profiles"], allowed);
     },
-    editTarget: (domain: string, fields: Enrichment) =>
-      api.patch("/audit/targets/" + encodeURIComponent(domain) + "/enrichment/", fields),
+    editTarget: async (domain: string, fields: Enrichment) => {
+      await api.patch("/audit/targets/" + encodeURIComponent(domain) + "/enrichment/", fields);
+      await client.invalidateQueries({ queryKey: ["audit-target", userId, domain] });
+      refresh();
+    },
     editSubdomain: (hostname: string, patch: SubEdit) =>
       api.patch(
         "/audit/subdomains/" +

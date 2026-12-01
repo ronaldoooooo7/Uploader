@@ -55,7 +55,7 @@ export function AuditOverview() {
     : (Math.max(
         0,
         ...records.map((r) => Date.parse(r.validatedAt ?? r.discoveredAt ?? "") || 0),
-        ...audits.map((j) => Date.parse(processingTime(j))),
+        ...audits.map((j) => Date.parse(processingTime(j) ?? "")),
       ) || updated.getTime()) + 1;
 
   const [params, setParams] = useSearchParams();

@@ -61,7 +61,7 @@ export type Job = {
   subdomain: string;
   stage: string;
   priority: number;
-  createdAt: string;
+  createdAt: string | null;
   startedAt: string | null;
   endedAt: string | null;
   screenshots: { id: string; username: string; capturedAt: string }[];
@@ -97,7 +97,7 @@ export function processingTime(job: Job) {
 }
 
 export function stageAt(job: Job, instant: string) {
-  if (job.createdAt >= instant) return null;
+  if (!job.createdAt || job.createdAt >= instant) return null;
   if (!job.startedAt || job.startedAt >= instant) return "queued";
   if (!job.endedAt || job.endedAt >= instant) return "running";
   return "done";

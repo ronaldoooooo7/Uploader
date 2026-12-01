@@ -4,6 +4,20 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-01 — Engine Target List and Audit Monitor
+
+- The live audit console, Target List, and Audit Monitor read Engine inventory and audit records.
+- Target List retains Uploader pagination and uses configured Elasticsearch for credential counts.
+- Engine integration tests use mock domains, subdomains, technology detections, and dated audit
+  jobs. The manual preview shares the existing database and contains no mock fixtures.
+
+## 2026-11-30 — Target Profile reads Engine
+
+- Target Profile reads Engine domain details and audit history. Credential counts still use
+  the configured Uploader credential source.
+- The history table shows the calendar dates returned by Engine. It leaves missing dates blank.
+- Verified the authenticated profile through the preview proxy against a seeded Engine target.
+
 ## 2026-11-30 — Phase 13 — Engine-backed Offline Technology catalog
 
 ### Changed

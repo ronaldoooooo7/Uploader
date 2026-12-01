@@ -216,8 +216,9 @@ READER = {
 # ------------------------------------------------------------------ elasticsearch
 # Plain REST (`_search`), so any Elasticsearch major version works (D32). A wrong value here
 # only breaks the Elastic page (HTTP 503), never the uploader (D34).
+ALLOW_TEST_FIXTURES = env_bool("ALLOW_TEST_FIXTURES", False)
 ELASTIC = {
-    "DATA_SOURCE": env_str("ELASTIC_DATA_SOURCE", "sample"),  # sample | elastic
+    "DATA_SOURCE": env_str("ELASTIC_DATA_SOURCE", "sample") if ALLOW_TEST_FIXTURES else "elastic",
     "URL": env_str("ELASTIC_URL", "http://elasticsearch:9200"),
     "INDEX": env_str("ELASTIC_INDEX", ""),
     "USERNAME": env_str("ELASTIC_USERNAME", ""),
@@ -229,7 +230,7 @@ ELASTIC = {
     "FIELDS": env_list("ELASTIC_FIELDS", ["timestamp", "source", "event", "count"]),
     "SORT_FIELD": env_str("ELASTIC_SORT_FIELD", "timestamp"),
 }
-CREDENTIAL_DATA_SOURCE = env_str("CREDENTIAL_DATA_SOURCE", "sample")
+CREDENTIAL_DATA_SOURCE = env_str("CREDENTIAL_DATA_SOURCE", "sample") if ALLOW_TEST_FIXTURES else "elastic"
 CREDENTIAL_ELASTIC_INDEX = env_str("CREDENTIAL_ELASTIC_INDEX", "")
 AUDIT_SAMPLE_PROGRESS = env_bool("AUDIT_SAMPLE_PROGRESS", False)
 

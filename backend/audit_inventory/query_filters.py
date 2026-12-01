@@ -152,9 +152,7 @@ def text_matches(label, operator, value):
     return value in label
 
 
-def advanced_queryset(rows, encoded, *, record=False):
-    if not encoded:
-        return rows
+def compile_advanced(encoded, condition, and_, or_, not_):
     if len(encoded) > 16_000:
         raise bad_filter("The search is too long.")
     try:
@@ -172,18 +170,27 @@ def advanced_queryset(rows, encoded, *, record=False):
         if kind in ("AND", "OR"):
             left = visit(node.get("left"), depth + 1)
             right = visit(node.get("right"), depth + 1)
-            return left & right if kind == "AND" else left | right
+            return (and_ if kind == "AND" else or_)(left, right)
         if kind == "NOT":
-            return ~visit(node.get("expr"), depth + 1)
+            return not_(visit(node.get("expr"), depth + 1))
         if kind == "COND":
             column, operator, value = (node.get(key) for key in ("column", "operator", "value"))
             second = node.get("value2")
             if (all(isinstance(item, str) and len(item) <= 2048 and "\0" not in item for item in (column, operator, value))
                     and (second is None or isinstance(second, str) and len(second) <= 2048)):
-                return leaf(column, operator, value, second, record)
+                return condition(column, operator, value, second)
         raise bad_filter("Invalid search condition.")
 
-    return rows.filter(visit(tree))
+    return visit(tree)
+
+
+def advanced_queryset(rows, encoded, *, record=False):
+    if not encoded:
+        return rows
+    predicate = compile_advanced(
+        encoded, lambda *args: leaf(*args, record), Q.__and__, Q.__or__, Q.__invert__,
+    )
+    return rows.filter(predicate)
 
 
 @contextmanager

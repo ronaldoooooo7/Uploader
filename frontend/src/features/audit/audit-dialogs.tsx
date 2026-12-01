@@ -23,6 +23,7 @@ import { paths } from "@/config/paths";
 import { api } from "@/lib/api-client";
 import { ApiError } from "@/lib/api-error";
 import { useAuditSample, type Enrichment } from "./use-audit-sample";
+import { describeError } from "@/lib/api-error";
 import { auditTimestamp, countryLabel, type Target, type Tech, type Subdomain } from "./inventory";
 import { CopyValue } from "./copy-value";
 import { useSubdomainComments } from "./api/get-console";
@@ -245,12 +246,14 @@ export function QueueDialog({
 }
 
 export function ProfileEditor({ target }: { target: Target }) {
-  const { editTarget, data } = useAuditSample();
+  const { editTarget, data, isAdmin } = useAuditSample();
   const suggestionId = useId();
   const [open, set] = useState(false);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<Enrichment>();
   const fields = ["business", "company", "nationality", "language"] as const;
+  if (!isAdmin) return null;
   if (!open)
     return (
       <Button
@@ -268,7 +271,10 @@ export function ProfileEditor({ target }: { target: Target }) {
       form={form}
       initialValues={target}
       layout="vertical"
+      disabled={saving}
       onFinish={async (values) => {
+        setSaving(true);
+        setError("");
         try {
           await editTarget(target.domain, {
             business: values.business?.trim() || null,
@@ -277,8 +283,10 @@ export function ProfileEditor({ target }: { target: Target }) {
             language: values.language?.trim() || null,
           });
           set(false);
-        } catch {
-          setError("Enrichment editing is unavailable in this read-only console.");
+        } catch (error) {
+          setError(describeError(error));
+        } finally {
+          setSaving(false);
         }
       }}
     >
@@ -311,14 +319,14 @@ export function ProfileEditor({ target }: { target: Target }) {
             />
           ) : (
             <Input
-              maxLength={240}
+              maxLength={k === "language" ? 50 : 100}
               list={k === "business" || k === "language" ? suggestionId + k : undefined}
             />
           )}
         </Form.Item>
       ))}
       <Space>
-        <Button type="primary" htmlType="submit">
+        <Button type="primary" htmlType="submit" loading={saving}>
           Save
         </Button>
         <Button

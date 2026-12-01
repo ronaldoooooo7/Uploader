@@ -73,6 +73,15 @@ path handling, and verify LF line endings and executable permissions for Linux s
 
 ### Engine-backed Offline Technology catalog
 
+For local manual integration, run one instance of each service. Open the Uploader browser entry
+point at `http://127.0.0.1:8080`. Uploader listens on `127.0.0.1:8000` and Engine on
+`127.0.0.2:8000`, so both backends use their default port. Both use the installed PostgreSQL
+service and the `uploader_manual_review` database. Uploader uses the `public` schema and Engine
+uses the `engine` schema. Set Engine's database connection option to `-csearch_path=engine`.
+
+Leave `ALLOW_TEST_FIXTURES=false` for manual runs. Automated tests may enable fixture data in
+their isolated test environment.
+
 Set `ENGINE_BASE_URL` to Engine's origin (omit `/api`) and `ENGINE_API_KEY` to a key
 configured in Engine's `API_KEYS`. Set these in the Uploader root `.env` for native runs or
 `.env.docker` for Compose. Restart the Uploader backend after changing the settings. The service key
