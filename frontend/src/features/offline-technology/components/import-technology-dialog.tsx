@@ -19,7 +19,7 @@ export function ImportTechnologyDialog({ onClose, onDone }: { onClose: () => voi
     mutationFn: importTechnologyProperties,
     onSuccess: ({ total, inserted, duplicates }) => {
       void message.success(
-        `Processed ${total} records: ${inserted} successfully saved to the database, and ${duplicates} were duplicates.`,
+        `Processed ${total} records: ${inserted} saved to Engine, and ${duplicates} were duplicates.`,
       );
       onDone();
       onClose();
@@ -77,8 +77,8 @@ export function ImportTechnologyDialog({ onClose, onDone }: { onClose: () => voi
           </Upload>
         </Flex>
         <span>
-          UTF-8 CSV with pattern, technology, and optional sensitivity (low, medium, or high). Missing
-          sensitivity defaults to medium. Maximum file size: 10 MB.
+          UTF-8 CSV with path pattern, technology, and optional sensitivity (unassign, low, medium, or high).
+          Missing sensitivity defaults to medium. Maximum file size: 10 MB.
         </span>
         {(fileError || upload.error) && (
           <Alert title={fileError || describeError(upload.error)} type="error" showIcon />

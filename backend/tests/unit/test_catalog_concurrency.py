@@ -5,12 +5,11 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connections
 
-from offline_technology.models import TechnologyProperty
 from tests.conftest import client_for
 
 
 @pytest.mark.django_db(transaction=True)
-def test_overlapping_imports_report_accurate_counts_across_both_commits(admin_user):
+def test_overlapping_imports_report_accurate_counts_across_both_commits(admin_user, engine_catalog):
     start = Barrier(2)
 
     def import_rows(unique_path):
@@ -28,6 +27,5 @@ def test_overlapping_imports_report_accurate_counts_across_both_commits(admin_us
     with ThreadPoolExecutor(max_workers=2) as workers:
         results = list(workers.map(import_rows, ["first", "second"]))
     assert sorted((r["total"], r["inserted"], r["duplicates"]) for r in results) == [(3, 1, 2), (3, 2, 1)]
-    assert set(TechnologyProperty.objects.values_list("pattern", "technology")) == {
-        ("/first", "tech"), ("/second", "tech"), ("/shared", "tech"),
-    }
+    assert {row["path"] for row in engine_catalog["endpoints"].values()} == {"/first", "/second", "/shared"}
+    assert [row["name"] for row in engine_catalog["technologies"].values()] == ["tech"]

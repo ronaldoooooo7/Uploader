@@ -59,19 +59,19 @@ export function EditTechnologyDialog({
         <Form.Item
           name="pattern"
           label="Path pattern"
-          rules={[{ required: true, whitespace: true, max: 512 }]}
+          rules={[{ required: true, whitespace: true, max: 500 }]}
         >
           <AutoComplete filterOption={false} options={pattern.data?.map((value) => ({ value }))}>
-            <Input placeholder="/wp-admin/" maxLength={512} />
+            <Input placeholder="/wp-admin/" maxLength={500} />
           </AutoComplete>
         </Form.Item>
         <Form.Item
           name="technology"
           label="Technology"
-          rules={[{ required: true, whitespace: true, max: 128 }]}
+          rules={[{ required: true, whitespace: true, max: 100 }]}
         >
           <AutoComplete filterOption={false} options={technology.data?.map((value) => ({ value }))}>
-            <Input placeholder="WordPress" maxLength={128} />
+            <Input placeholder="WordPress" maxLength={100} />
           </AutoComplete>
         </Form.Item>
         <Form.Item name="sensitivity" label="Sensitivity" rules={[{ required: true }]}>

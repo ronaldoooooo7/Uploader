@@ -1,18 +1,15 @@
 import csv
 from io import TextIOWrapper
-from itertools import islice
 
 from django.core.files.uploadhandler import FileUploadHandler
-from django.db import connection, transaction
 from rest_framework.exceptions import ValidationError
 
 from core.exceptions import ApiError
 
-from .models import Sensitivity, TechnologyProperty
-from .serializers import TechnologyPropertySerializer
+from .catalog import import_properties
+from .serializers import CatalogSensitivity, TechnologyPropertySerializer
 
 MAX_CSV_BYTES = 10 * 1024 * 1024
-BATCH_SIZE = 500
 
 
 class CsvTooLarge(ApiError):
@@ -52,45 +49,34 @@ def _records(text):
                     "file": f"Line {reader.line_num} must contain two or three columns.",
                 })
             values = [value.strip() for value in row]
-            if first and tuple(value.lower() for value in values) == header[:len(values)]:
+            columns = tuple(value.lower() for value in values)
+            if first and (columns == header[:len(values)] or columns == ("path pattern", *header[1:len(values)])):
                 first = False
                 continue
             first = False
             try:
                 sensitivity = values[2] if len(values) == 3 else ""
-                yield (
-                    fields["pattern"].run_validation(values[0]),
-                    fields["technology"].run_validation(values[1]),
-                    fields["sensitivity"].run_validation(sensitivity) if sensitivity else Sensitivity.MEDIUM,
-                )
+                yield {
+                    "pattern": fields["pattern"].run_validation(values[0]),
+                    "technology": fields["technology"].run_validation(values[1]),
+                    "sensitivity": (
+                        fields["sensitivity"].run_validation(sensitivity)
+                        if sensitivity else CatalogSensitivity.MEDIUM
+                    ),
+                }
             except ValidationError as exc:
                 raise ValidationError({"file": f"Line {reader.line_num}: {exc.detail[0]}"}) from exc
     except (UnicodeDecodeError, csv.Error) as exc:
         raise ValidationError({"file": "Use a valid UTF-8 CSV file with two or three columns."}) from exc
 
 
-@transaction.atomic
 def import_csv(upload):
     if upload.size > MAX_CSV_BYTES:
         raise CsvTooLarge()
-    total = inserted = 0
-    table = connection.ops.quote_name(TechnologyProperty._meta.db_table)
     text = TextIOWrapper(upload.file, encoding="utf-8-sig", newline="")
     try:
-        records = _records(text)
-        with connection.cursor() as cursor:
-            # Serialize bounded imports so overlapping batches cannot deadlock each other.
-            cursor.execute(f"LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE")
-            while batch := list(islice(records, BATCH_SIZE)):
-                patterns, technologies, sensitivities = zip(*batch)
-                cursor.execute(
-                    f"INSERT INTO {table} (pattern, technology, sensitivity) "
-                    "SELECT * FROM unnest(%s::varchar[], %s::varchar[], %s::varchar[]) "
-                    "ON CONFLICT (pattern, technology) DO NOTHING",
-                    (list(patterns), list(technologies), list(sensitivities)),
-                )
-                total += len(batch)
-                inserted += cursor.rowcount
+        # Validate every row before sending the first write to Engine.
+        rows = list(_records(text))
     finally:
         text.detach()
-    return {"total": total, "inserted": inserted, "duplicates": total - inserted}
+    return import_properties(rows)

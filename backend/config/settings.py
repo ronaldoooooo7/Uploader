@@ -195,6 +195,13 @@ UPLOADS = {
     "STORAGE_SAFETY_MARGIN_PERCENT": env_float("STORAGE_SAFETY_MARGIN_PERCENT", 5),
 }
 
+# ------------------------------------------------------------------ Engine catalog
+ENGINE_CATALOG = {
+    "URL": env_str("ENGINE_BASE_URL", ""),
+    "API_KEY": env_str("ENGINE_API_KEY", ""),
+    "TIMEOUT_SECONDS": env_float("ENGINE_TIMEOUT_SECONDS", 10),
+}
+
 # ------------------------------------------------------------------------- reader
 READER = {
     # one static key, both directions (D8): reader -> new_file, uploader -> reader status API

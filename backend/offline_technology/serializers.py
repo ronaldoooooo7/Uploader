@@ -1,6 +1,15 @@
+from django.db import models
 from rest_framework import serializers
 
-from .models import Sensitivity, TechnologyProperty, normalize_value
+def normalize_value(value):
+    return value.strip().casefold().lower()
+
+
+class CatalogSensitivity(models.TextChoices):
+    UNASSIGN = "unassign", "Unassigned"
+    LOW = "low", "Low"
+    MEDIUM = "medium", "Medium"
+    HIGH = "high", "High"
 
 
 class NormalizedField(serializers.CharField):
@@ -13,17 +22,14 @@ class SensitivityField(serializers.ChoiceField):
         return super().to_internal_value(normalize_value(data) if isinstance(data, str) else data)
 
 
-class TechnologyPropertySerializer(serializers.ModelSerializer):
-    pattern = NormalizedField(max_length=TechnologyProperty._meta.get_field("pattern").max_length)
-    technology = NormalizedField(max_length=TechnologyProperty._meta.get_field("technology").max_length)
+class TechnologyPropertySerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    pattern = NormalizedField(max_length=500)
+    technology = NormalizedField(max_length=100)
     sensitivity = SensitivityField(
-        choices=Sensitivity.choices, required=False, help_text="Defaults to medium when creating a property.",
+        choices=CatalogSensitivity.choices, required=False,
+        help_text="Defaults to medium when creating a property.",
     )
-
-    class Meta:
-        model = TechnologyProperty
-        fields = ("id", "pattern", "technology", "sensitivity")
-        validators = []  # Enforce uniqueness in PostgreSQL, including concurrent writes.
 
 
 class SuggestionQuerySerializer(serializers.Serializer):

@@ -4,6 +4,34 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-11-30 — Phase 13 — Engine-backed Offline Technology catalog
+
+### Changed
+
+- Uploader's administrator catalog endpoints now use Engine's endpoints and technologies APIs for
+  list, suggestions, manual edits, and CSV writes.
+- CSV accepts the supplied `Path Pattern` header and validates all rows before making any writes.
+
+### Decisions
+
+- D68 moves catalog ownership to Engine. The owner directed removal of Uploader's legacy catalog model and table.
+
+### Tests
+
+- Native PostgreSQL with isolated Uploader and Engine test databases. Imported all 125 supported
+  rows from the supplied CSV, verified counts in Engine, and confirmed 125 duplicates on retry.
+  The original CSV was rejected before writes because Engine does not accept its 10 Critical rows.
+- Verified three manual creates, reads, sensitivity edits, duplicate rejections, and deletions
+  through the Engine API. Removed the isolated test databases after verification.
+- Backend unit suite passed across the full run and a targeted rerun (305 tests). The schema
+  test's temporary directory was missing in the first run. Frontend typecheck, lint, formatting,
+  and all 97 tests passed. Docker was unavailable on the Windows host.
+
+### Next
+
+- Configure the Engine origin and key for deployment. Confirm whether Engine should add Critical
+  before attempting to import those rows.
+
 ## 2026-11-29 — Documentation consolidation
 
 ### Changed

@@ -71,6 +71,17 @@ run smaller suites separately.
 Production runs on Ubuntu 24.04. Check case-sensitive paths and imports, use portable
 path handling, and verify LF line endings and executable permissions for Linux scripts.
 
+### Engine-backed Offline Technology catalog
+
+Set `ENGINE_BASE_URL` to Engine's origin (omit `/api`) and `ENGINE_API_KEY` to a key
+configured in Engine's `API_KEYS`. Set these in the Uploader root `.env` for native runs or
+`.env.docker` for Compose. Restart the Uploader backend after changing the settings. The service key
+is used only by the backend. `ENGINE_TIMEOUT_SECONDS` sets the timeout for individual calls.
+
+The existing Uploader catalog endpoints require administrator JWTs. They return HTTP 503 when
+Engine is unconfigured or unavailable. For the catalog HTTP smoke test, configure Uploader against
+a disposable Engine database before setting `E2E_ENGINE_CATALOG=1` for the test runner.
+
 ### Local verification setup (2026-11-17)
 
 The user-management verification used a workspace-local Python virtual environment

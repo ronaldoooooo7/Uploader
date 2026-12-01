@@ -1,4 +1,5 @@
 export const sensitivityLabels = {
+  unassign: "Unassigned",
   low: "Low",
   medium: "Medium",
   high: "High",

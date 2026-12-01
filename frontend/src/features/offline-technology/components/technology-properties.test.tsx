@@ -154,9 +154,7 @@ it("provides the sample and enforces the CSV size boundary before sending multip
   expect(await screen.findByText("Import unavailable")).toBeInTheDocument();
   fireEvent.click(submit);
   expect(
-    await screen.findByText(
-      "Processed 5 records: 3 successfully saved to the database, and 2 were duplicates.",
-    ),
+    await screen.findByText("Processed 5 records: 3 saved to Engine, and 2 were duplicates."),
   ).toBeInTheDocument();
   const [url, form] = send.mock.lastCall!;
   expect(url).toBe(endpoint + "import/");

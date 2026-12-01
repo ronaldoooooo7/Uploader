@@ -129,8 +129,9 @@ The Uploader is a small part of a larger system whose other services are not bui
 | ID | Feature |
 |----|---------|
 | F-OT-1 | Administrators can create, list, edit, and delete shared website path pattern and technology pairs. The table uses the shared grid with separate case-insensitive substring filters, sorting, and pagination. Manual create and edit forms provide distinct autocomplete suggestions for both fields. |
-| F-OT-2 | CSV import accepts UTF-8 records with `pattern,technology` and an optional third `sensitivity` column. Headers are optional. Limit is 10 MiB per file on the client and server. Values are trimmed and case-folded to lowercase for storage. The field limits are 512 characters for path patterns and 128 for technologies. An exact pattern-and-technology pair is unique. Imports bulk insert new pairs, count duplicates across the file and database, and roll back when a row is malformed. |
-| F-OT-3 | Sensitivity is Low, Medium or High. Existing records, manual creates without a level and CSV rows with missing or blank sensitivity default to Medium. The add and edit dialogs offer a sensitivity selector and the grid can display, filter and sort by level. The sidebar reads Offline technology. The import dialog places the outline Sample CSV button beside the primary Select CSV button. |
+| F-OT-2 | CSV import accepts UTF-8 records with `pattern,technology` and an optional third `sensitivity` column. Headers are optional. `Path Pattern` is also accepted as the first header. The limit is 10 MiB. Uploader trims and case-folds incoming values. Engine limits paths to 500 characters and technology names to 100. Uploader skips duplicate pairs across the file and Engine catalog, preserving their existing sensitivity. It validates the whole CSV before writing. If a valid import is interrupted during Engine writes, retrying skips pairs already saved. |
+| F-OT-3 | Sensitivity supports Engine's Unassigned, Low, Medium, and High levels. Manual creates without a level and CSV rows with missing or blank sensitivity default to Medium. The add and edit dialogs offer a sensitivity selector and the grid can display, filter and sort by level. The sidebar reads Offline technology. The import dialog places the outline Sample CSV button beside the primary Select CSV button. |
+| F-OT-4 | Engine owns the catalog. Uploader keeps its administrator-only API and maps a property to an Engine endpoint, using `path`, `technologyId`, and `sensitivity`. Uploader reads and resolves technology names through Engine's technologies API. The Uploader migration drops the legacy catalog table. |
 
 ### 3.11 Audit management
 
@@ -310,6 +311,7 @@ reader                         uploader                              reader stat
 | D64 | Keep Target List header labels, sort and filter controls, and row previews inside their own columns. Long preview text truncates visually while the full list remains available in its dialog. | owner UI feedback, 2026-11-28 |
 | D65 | Target List rows come from PostgreSQL (`/api/audit/targets/`), not Elastic. The local `uploader` DB currently has zero target/subdomain/login-page rows, so the table is empty. In `CREDENTIAL_DATA_SOURCE=elastic` mode `record_count` is deliberately 0 (no PostgreSQL sample-record join). Owner chose **no change** on 2026-11-28: do not run `seed_audit_sample` and do not add an ES-backed count; the owner will populate the inventory database. | owner decision, 2026-11-28 |
 | D67 | Keep four Markdown files in `agent_docs/`. Store audit requirements in `PROJECT.md`, put setup and testing in `OPERATIONS.md`, and use the canonical name `CHANGE-LOG.md`. Preserve historical content pending owner approval of cuts. | owner direction, 2026-11-29 |
+| D68 | Move the Offline Technology catalog to Engine's endpoints and technologies APIs. Keep Engine changes subject to separate owner approval and use a separate branch for any approved Engine work. | owner request, 2026-11-30 |
 
 ---
 
@@ -419,6 +421,7 @@ image at build time (rebuild after changing).
 | 8 | Reader polling diagnostics, page-entry check and history Refresh button (D55) | owner approved commit and merge of `codex/reader-page-refresh` into `develop` on 2026-11-21 |
 | 9 | Test coverage expansion and audit fixes (D56, D57) | owner approved commit and merge of `codex/comprehensive-test-coverage` into `develop` on 2026-11-21 |
 | 12 | Upload picker restrictions and SHA-256 duplicate prevention (D44, D66) | owner approved integration into `develop` on 2026-11-28 |
+| 13 | Engine-backed Offline Technology catalog (D68) | implemented in `codex/offline-technology-engine`. Verified supported CSV rows and manual CRUD against an isolated Engine instance. |
 
 ---
 

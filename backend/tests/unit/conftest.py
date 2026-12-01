@@ -1,3 +1,8 @@
+import json
+from itertools import count
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 from django.core.cache import cache
 
@@ -65,3 +70,53 @@ def storage(monkeypatch):
     ):
         monkeypatch.setattr(target, lambda: fake)
     return fake
+
+
+@pytest.fixture
+def engine_catalog(monkeypatch, settings):
+    settings.ENGINE_CATALOG = {"URL": "http://engine.test", "API_KEY": "test-key", "TIMEOUT_SECONDS": 2}
+    tables = {"technologies": {}, "endpoints": {}}
+    ids = {key: count(1) for key in tables}
+
+    def request(method, url, *, body, headers, **options):
+        assert headers["X-API-KEY"] == "test-key"
+        assert options["redirect"] is False
+        route = urlsplit(url)
+        assert route.netloc == "engine.test"
+        api, resource, *keys = route.path.strip("/").split("/")
+        assert api == "api"
+        rows = tables[resource]
+        payload = json.loads(body) if body is not None else {}
+        status = 200
+        if keys:
+            pk = int(keys[0])
+            if pk not in rows:
+                status, result = 404, {}
+            elif method == "PATCH":
+                rows[pk].update(payload)
+                result = rows[pk]
+            elif method == "DELETE":
+                del rows[pk]
+                status, result = 204, {}
+            else:
+                result = rows[pk]
+        elif method == "POST":
+            pk = next(ids[resource])
+            result = rows[pk] = {"id": pk, **payload}
+            status = 201
+        else:
+            query = parse_qs(route.query)
+            page = int(query.pop("page")[0])
+            matching = [
+                row for row in rows.values()
+                if all(str(row[key]) == value[0] for key, value in query.items())
+            ]
+            start = (page - 1) * 2
+            result = {
+                "results": matching[start:start + 2],
+                "next": "http://ignored.test/next/" if len(matching) > start + 2 else None,
+            }
+        return SimpleNamespace(status=status, data=json.dumps(result).encode())
+
+    monkeypatch.setattr("offline_technology.engine_client._http.request", request)
+    return tables

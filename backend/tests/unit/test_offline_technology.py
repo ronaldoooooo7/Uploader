@@ -1,11 +1,11 @@
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, transaction
+from django.db import connection
 
-from offline_technology.csv_import import BATCH_SIZE, MAX_CSV_BYTES
-from offline_technology.models import TechnologyProperty
+from offline_technology.csv_import import MAX_CSV_BYTES
+from offline_technology.engine_client import EngineUnavailable, request as engine_request
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("engine_catalog")]
 URL = "/api/offline-technology-properties/"
 
 
@@ -15,6 +15,12 @@ def upload_csv(client, content):
         {"file": SimpleUploadedFile("properties.csv", content, content_type="text/csv")},
         format="multipart",
     )
+
+
+def add_property(client, pattern, technology, sensitivity="medium"):
+    response = client.post(URL, {"pattern": pattern, "technology": technology, "sensitivity": sensitivity}, format="json")
+    assert response.status_code == 201, response.data
+    return response.data
 
 
 def test_crud_filters_sort_and_pair_uniqueness(api, admin_api):
@@ -64,13 +70,8 @@ def test_sensitivity_crud_validation_filter_and_ordering(admin_api):
     ).status_code == 409
 
 
-def test_database_rejects_invalid_sensitivity():
-    with pytest.raises(IntegrityError), transaction.atomic():
-        TechnologyProperty.objects.create(pattern="/wp-admin/", technology="wordpress", sensitivity="other")
-
-
-def test_csv_uses_database_uniqueness_and_exact_counts(admin_api):
-    TechnologyProperty.objects.create(pattern="/wp-admin/", technology="wordpress")
+def test_csv_uses_engine_catalog_and_exact_counts(admin_api):
+    add_property(admin_api, "/wp-admin/", "wordpress")
     response = upload_csv(admin_api, b"\xef\xbb\xbfpattern,technology\r\n"
                           b"/WP-ADMIN/,WordPress\r\n/wp-admin/, WORDPRESS \r\n"
                           b'"/API,Health/",Prometheus\r\n"/api,health/",PROMETHEUS\r\n'
@@ -78,12 +79,13 @@ def test_csv_uses_database_uniqueness_and_exact_counts(admin_api):
     assert response.status_code == 200, response.data
     assert response.data == {"total": 5, "inserted": 2, "duplicates": 3}
     assert upload_csv(admin_api, b"/health/,Prometheus\n").data == {"total": 1, "inserted": 1, "duplicates": 0}
-    assert TechnologyProperty.objects.filter(pattern="/api,health/").exists()
-    assert TechnologyProperty.objects.get(pattern="/health/").sensitivity == "medium"
+    assert admin_api.get(URL, {"pattern": "/api,health/"}).data["count"] == 1
+    assert admin_api.get(URL, {"pattern": "/health/"}).data["results"][0]["sensitivity"] == "medium"
+    assert "offline_technology_technologyproperty" not in connection.introspection.table_names()
 
 
 def test_csv_optional_sensitivity_preserves_existing_pairs(admin_api):
-    TechnologyProperty.objects.create(pattern="/saved", technology="tech", sensitivity="high")
+    add_property(admin_api, "/saved", "tech", "high")
     response = upload_csv(admin_api, (
         b" Pattern , TECHNOLOGY , Sensitivity\r\n"
         b"/saved,TECH,low\r\n/explicit,Tech, LOW \r\n/EXPLICIT,tech,high\r\n"
@@ -91,19 +93,20 @@ def test_csv_optional_sensitivity_preserves_existing_pairs(admin_api):
     ))
     assert response.status_code == 200, response.data
     assert response.data == {"total": 6, "inserted": 4, "duplicates": 2}
-    assert dict(TechnologyProperty.objects.values_list("pattern", "sensitivity")) == {
+    assert {row["pattern"]: row["sensitivity"] for row in admin_api.get(URL).data["results"]} == {
         "/saved": "high", "/explicit": "low", "/blank": "medium", "/missing": "medium", "/explicit-high": "high",
     }
     assert upload_csv(admin_api, b"/no-header,Tech,high\n").status_code == 200
-    assert TechnologyProperty.objects.get(pattern="/no-header").sensitivity == "high"
+    assert admin_api.get(URL, {"pattern": "/no-header"}).data["results"][0]["sensitivity"] == "high"
 
 
-def test_bad_csv_rolls_back_prior_batches(admin_api):
-    rows = "".join(f"/path/{index},Technology\n" for index in range(BATCH_SIZE + 1))
+def test_bad_csv_does_not_send_writes(admin_api, engine_catalog):
+    rows = "".join(f"/path/{index},Technology\n" for index in range(501))
     response = upload_csv(admin_api, (rows + "/extra,Technology,low,Unexpected\n").encode())
     assert response.status_code == 400
     assert "two or three columns" in response.data["errors"]["file"]
-    assert not TechnologyProperty.objects.exists()
+    assert not engine_catalog["endpoints"]
+    assert not engine_catalog["technologies"]
     assert upload_csv(admin_api, b"/path,\xff\n").status_code == 400
 
 
@@ -117,18 +120,33 @@ def test_csv_size_limit(admin_api, monkeypatch):
     assert oversized.data["code"] == "csv_too_large"
 
 
-def test_database_rejects_noncanonical_case():
-    TechnologyProperty.objects.create(pattern="/wp-admin/", technology="wordpress")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        TechnologyProperty.objects.create(pattern="/WP-ADMIN/", technology="WordPress")
+def test_csv_retry_after_partial_engine_write(admin_api, monkeypatch):
+    def interrupt_second_insert(method, resource, **kwargs):
+        if method == "POST" and resource == "endpoints/" and kwargs["payload"]["path"] == "/second":
+            raise EngineUnavailable()
+        return engine_request(method, resource, **kwargs)
+
+    content = b"/first,Tech\n/second,Tech\n"
+    with monkeypatch.context() as patch:
+        patch.setattr("offline_technology.engine_client.request", interrupt_second_insert)
+        interrupted = upload_csv(admin_api, content)
+        assert interrupted.status_code == 503
+        assert "confirmed saving 1 of 2 rows" in interrupted.data["detail"]
+    assert upload_csv(admin_api, content).data == {"total": 2, "inserted": 1, "duplicates": 1}
+
+
+def test_unconfigured_engine_returns_catalog_error(admin_api, settings):
+    settings.ENGINE_CATALOG = {**settings.ENGINE_CATALOG, "API_KEY": ""}
+    response = admin_api.get(URL)
+    assert response.status_code == 503
+    assert response.data["code"] == "engine_unavailable"
 
 
 def test_typeahead_returns_distinct_normalized_prefixes(api, admin_api):
     for pattern, technology in [("/wp-admin/", "wordpress"), ("/wp-login/", "wordpress"), ("/health/", "prometheus")]:
-        TechnologyProperty.objects.create(pattern=pattern, technology=technology)
-    TechnologyProperty.objects.bulk_create([
-        TechnologyProperty(pattern=f"/status/{index}", technology=f"web-{index:02d}") for index in range(15)
-    ])
+        add_property(admin_api, pattern, technology)
+    fixture = "".join(f"/status/{index},web-{index:02d}\n" for index in range(15))
+    assert upload_csv(admin_api, fixture.encode()).status_code == 200
     url = f"{URL}suggestions/"
     assert api.get(url, {"field": "technology", "q": "w"}).status_code == 401
     assert admin_api.get(url, {"field": "id", "q": "w"}).status_code == 400
@@ -152,18 +170,16 @@ def test_full_case_folding_matches_manual_and_search(admin_api):
     b'/bad,"unterminated', b"/bad,  ", b"," + b"x" * 129, b"/" + b"p" * 512 + b",tech",
     b"/bad,tech,critical",
 ])
-def test_csv_invalid_rows_rollback_and_preserve_existing_values(admin_api, bad_row, monkeypatch):
-    monkeypatch.setattr("offline_technology.csv_import.BATCH_SIZE", 1)
-    saved = TechnologyProperty.objects.create(pattern="/existing", technology="system")
+def test_csv_invalid_rows_preserve_existing_values(admin_api, bad_row, engine_catalog):
+    saved = add_property(admin_api, "/existing", "system")
     response = upload_csv(admin_api, b"/new,tech\n" + bad_row)
     assert response.status_code == 400
     assert response.data["code"] == "validation_error"
-    assert list(TechnologyProperty.objects.values_list("id", flat=True)) == [saved.pk]
+    assert list(engine_catalog["endpoints"]) == [saved["id"]]
 
 
-def test_cross_batch_duplicate_counts_and_header_only_file(admin_api, monkeypatch):
-    monkeypatch.setattr("offline_technology.csv_import.BATCH_SIZE", 2)
-    header = b"\n Pattern , TECHNOLOGY \r\n"
+def test_duplicate_counts_and_header_only_file(admin_api):
+    header = b"\n Path Pattern , TECHNOLOGY \r\n"
     assert upload_csv(admin_api, header).data == {"total": 0, "inserted": 0, "duplicates": 0}
     content = header + b"/one,A\n/two,B\n\n/ONE,a\r\n/three,C\n"
     assert upload_csv(admin_api, content).data == {"total": 4, "inserted": 3, "duplicates": 1}

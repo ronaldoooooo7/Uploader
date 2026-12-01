@@ -93,6 +93,10 @@ def test_upload_through_the_running_stack(http, token):
     assert status == 200 and any(r["id"] == upload["id"] for r in history["results"])
 
 
+@pytest.mark.skipif(
+    os.environ.get("E2E_ENGINE_CATALOG") != "1",
+    reason="requires Uploader configured with a disposable Engine catalog",
+)
 def test_catalog_csv_and_crud_share_normalization_over_http(http, token):
     endpoint = "/api/offline-technology-properties/"
     prefix = "/fixture-" + uuid4().hex
