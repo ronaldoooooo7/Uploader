@@ -1,5 +1,6 @@
 from collections import Counter
 from decimal import Decimal
+import json
 import re
 
 from django.db import connection
@@ -12,17 +13,88 @@ from . import engine_profile
 from .query_filters import NEGATED, NUMBER, TEXT, bad_filter, compile_advanced, filter_budget, number_filter, text_matches
 
 
-def target_rows(params):
-    domains = engine_client.collection("domains/")
+# Columns that only exist in the domain *detail* response. When a query touches one of
+# them the detail rows have to be read before filtering/sorting; otherwise the flat list
+# is enough and details can be fetched for the visible page only (avoids an N+1 storm).
+DETAIL_COLUMNS = {
+    "subdomains", "login_pages", "technologies", "tech_categories", "sensitivity",
+    "first_subdomain", "first_login_page", "technologies__0__name",
+}
+
+
+def target_summaries(params):
+    """Flat domain rows from Engine (a few paged calls), with cheap filters applied."""
     scope = params.get("target") or params.get("domain")
     search = (params.get("search") or params.get("q") or "").casefold()
     rows = []
-    for row in domains:
+    for row in engine_client.collection("domains/"):
         domain = row["domain"]
         if scope and scope.casefold() != domain.casefold() or search not in domain.casefold():
             continue
         if params.get("business") and params["business"].casefold() != (row["business"] or "").casefold():
             continue
+        rows.append(row)
+    return rows
+
+
+def _ast_columns(node, found):
+    if not isinstance(node, dict):
+        return
+    column = node.get("column")
+    if isinstance(column, str):
+        found.add(column)
+    for key in ("left", "right", "expr"):
+        _ast_columns(node.get(key), found)
+
+
+def needs_detail(params):
+    """True when filtering/sorting cannot be done from the flat list alone."""
+    if any(params.get(key) for key in ("category", "technology", "sensitivity")):
+        return True
+    if params.get("loginPages") not in (None, "all"):
+        return True
+    ordering = params.get("ordering", "")
+    if any(key.lstrip("-") in DETAIL_COLUMNS for key in ordering.split(",")):
+        return True
+    # Advanced search needs the full row shape even when it only names summary fields.
+    if params.get("advanced"):
+        return True
+    found = set()
+    try:
+        _ast_columns(json.loads(params.get("advanced") or "null"), found)
+    except ValueError:
+        return True  # Let the normal validator report the bad expression.
+    return bool(found & DETAIL_COLUMNS)
+
+
+def order_summaries(rows, params):
+    """Order flat summaries by list-only fields, ready for pagination."""
+    columns = {
+        key: (lambda row, field=key: row.get(field))
+        for key in ("domain", "business", "company", "nationality", "language")
+    }
+    columns["suffix"] = lambda row: ""
+    rows = sorted(rows, key=lambda row: row["domain"].casefold())
+    return _ordered(rows, params.get("ordering", ""), columns)
+
+
+def target_details(summaries):
+    """Fetch nested domain detail only for the rows that will be displayed."""
+    rows = []
+    for summary in summaries:
+        try:
+            rows.append(engine_profile.target_data(engine_profile.get_domain(summary["domain"])))
+        except NotFound:
+            continue  # The domain was removed after the list read.
+    return rows
+
+
+def target_rows(params, summaries=None):
+    """Full nested rows for queries that need detail data for filtering/sorting."""
+    rows = list(summaries if summaries is not None else engine_client.collection("domains/"))
+    result = []
+    for row in rows:
+        domain = row["domain"]
         try:
             target = engine_profile.target_data(engine_profile.get_domain(domain))
         except NotFound:
@@ -40,8 +112,8 @@ def target_rows(params):
                 continue
         if params.get("sensitivity"):
             continue  # Engine does not supply per-login-page sensitivity.
-        rows.append(target)
-    return rows
+        result.append(target)
+    return result
 
 
 def _regex_matches(pattern, values):

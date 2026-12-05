@@ -3,9 +3,12 @@
 import json
 import uuid
 from dataclasses import dataclass
+from time import monotonic
 
 import urllib3
 from django.conf import settings
+
+from core.api_log import print_api_call
 
 STATES = ("reading", "done")
 
@@ -62,17 +65,29 @@ def fetch_status(file_ids):
     cfg = settings.READER
     if not cfg["STATUS_URL"]:
         raise ReaderStatusError("READER_STATUS_URL is not set")
+    url = cfg["STATUS_URL"]
+    body = {"file_ids": [str(file_id) for file_id in file_ids]}
+    started = monotonic()
     try:
         response = _http.request(
             "POST",
-            cfg["STATUS_URL"],
-            body=json.dumps({"file_ids": [str(file_id) for file_id in file_ids]}),
+            url,
+            body=json.dumps(body),
             headers={"X-API-Key": cfg["API_KEY"], "Accept": "application/json", "Content-Type": "application/json"},
             timeout=urllib3.Timeout(total=cfg["TIMEOUT_SECONDS"]),
             retries=False,
         )
     except urllib3.exceptions.HTTPError as exc:
+        print_api_call(
+            "reader", "POST", url, duration_ms=round((monotonic() - started) * 1000),
+            request_body=body, error=f"{type(exc).__name__}: {exc}",
+        )
         raise ReaderStatusError(f"status API unreachable: {type(exc).__name__}") from exc
+    print_api_call(
+        "reader", "POST", url, status=response.status,
+        duration_ms=round((monotonic() - started) * 1000),
+        request_body=body, response_body=response.data,
+    )
     if response.status != 200:
         raise ReaderStatusError(f"status API returned HTTP {response.status}")
     try:

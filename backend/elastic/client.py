@@ -8,9 +8,12 @@ match the server's, and the server version is not known yet).
 import base64
 import json
 from functools import lru_cache
+from time import monotonic
 from urllib.parse import quote
 
 import urllib3
+
+from core.api_log import print_api_call
 
 MAX_RESULT_WINDOW = 10_000  # Elasticsearch default index.max_result_window
 
@@ -60,17 +63,30 @@ def request(cfg, method, path, body=None, ndjson=False):
         "Content-Type": "application/x-ndjson" if ndjson else "application/json",
         **auth_headers(cfg),
     }
+    url = cfg["URL"].rstrip("/") + path
+    # NDJSON bulk bodies can contain whole credential documents: never print those bytes.
+    logged_body = None if ndjson else body
+    started = monotonic()
     try:
         response = _pool(cfg["VERIFY_CERTS"], cfg["CA_CERTS"] or None).request(
             method,
-            cfg["URL"].rstrip("/") + path,
+            url,
             body=body,
             headers=headers,
             timeout=urllib3.Timeout(total=cfg["TIMEOUT_SECONDS"]),
             retries=False,
         )
     except urllib3.exceptions.HTTPError as exc:
+        print_api_call(
+            "elastic", method, url, duration_ms=round((monotonic() - started) * 1000),
+            request_body=logged_body, error=f"{type(exc).__name__}: {exc}",
+        )
         raise ElasticError(f"Elasticsearch unreachable: {type(exc).__name__}") from exc
+    print_api_call(
+        "elastic", method, url, status=response.status,
+        duration_ms=round((monotonic() - started) * 1000),
+        request_body=logged_body, response_body=response.data,
+    )
     try:
         payload = json.loads(response.data) if response.data else {}
     except ValueError as exc:

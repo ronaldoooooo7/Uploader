@@ -4,6 +4,55 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-01 — Engine Target List page API contract proposal
+
+- Wrote `agent_docs/engine-target-page-api-proposal.md` for the Engine team: additive
+  `GET /api/domains/page/` returning one page of fully projected domain rows with all nested
+  subdomains/technologies, server-side filters, ordering and the boolean AST Uploader already
+  produces. Includes auth, bounds, acceptance criteria and the `record_count` question.
+- Recorded as OQ-15 in `PROJECT.md`. No Uploader code was changed for this proposal.
+
+## 2026-12-01 — Target List N+1 fixed (page-scoped Engine details)
+
+### Changed
+
+- `engine_tables.target_rows()` used to fetch the nested detail of **every** Engine domain (545)
+  before Django paginated 10 rows. The work is split: `target_summaries()` reads the flat paged
+  domain list and applies cheap filters; `order_summaries()` sorts it; the view paginates; then
+  `target_details()` fetches detail only for the visible rows.
+- Queries that depend on nested data (technologies, login pages, subdomains, sensitivity, advanced
+  search) keep the correct full-row path via `needs_detail()` and still filter before pagination.
+- New regression proves a 5-domain list with `page_size=2` makes exactly 2 detail calls, while a
+  detail-dependent filter still reads all 5.
+
+### Tests
+
+- Focused engine-table suite 5/5 passed. Full backend unit suite: **311/311 passed** on native
+  PostgreSQL. Live measurement on the real Engine: one Target List page (`page_size=10`, 545
+  domains) made **21 Engine calls** (11 list pages + 10 detail) in 778 ms, previously ~556.
+
+## 2026-12-01 — Print-only diagnostics for outbound API calls
+
+### Added / Changed
+
+- New `core/api_log.py` prints one structured line per outbound integration call to stdout only
+  (timestamp, service, method, URL, status, duration, truncated request/response bodies, error).
+  Nothing is written to a file or database — the owner asked for print-only logs for now.
+- Instrumented `reader/client.py::fetch_status`, `offline_technology/engine_client.py::request`
+  (covers paginated catalog reads and CSV writes) and `elastic/client.py::request` (search/version;
+  bulk NDJSON bodies are deliberately not printed).
+- Secrets are never printed: headers are omitted, credential-like query parameters and JSON body
+  keys (`password`, `api_key`, `token`, `secret`, …) are redacted.
+
+### Tests
+
+- Two new `test_api_log.py` cases verify the line format and secret redaction. Full backend unit
+  suite: **310/310 passed** on native PostgreSQL; focused Reader/Engine/Elastic suites 102/102.
+
+### Next
+
+- Decide later whether to route these lines through the configured Python logger and persist them.
+
 ## 2026-12-01 — Engine Target List and Audit Monitor
 
 - The live audit console, Target List, and Audit Monitor read Engine inventory and audit records.

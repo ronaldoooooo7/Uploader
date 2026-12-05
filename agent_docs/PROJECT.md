@@ -430,6 +430,7 @@ image at build time (rebuild after changing).
 - **OQ-8** MinIO image: the official `minio/minio` is no longer published; default `MINIO_IMAGE=pgsty/minio:RELEASE.2026-08-04T00-00-00Z` (community build; every test run passed with it). Keep it, or use an image/server the organization already has?
 - **OQ-10** (informational) Elasticsearch version/auth of the other services: unknown; not blocking (D32).
 - **OQ-11** Reader status call: `POST` with JSON body `{"file_ids": [...]}` (current, D42) or `GET` with `?file_id=…` query parameters? Only matters for the reader team.
+- **OQ-15** Engine should expose a server-side Target List page endpoint (nested rows, filters, sorts, boolean AST). Contract proposal: `agent_docs/engine-target-page-api-proposal.md`. Waiting for the Engine team's answers on endpoint name, `page_size`, sensitivity, `record_count` ownership and AST acceptance. Uploader keeps the page-scoped mitigation until then.
 
 ---
 

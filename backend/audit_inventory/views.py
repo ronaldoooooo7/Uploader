@@ -468,13 +468,22 @@ class ConsoleTargetList(TargetList):
     def list(self, request, *args, **kwargs):
         started = perf_counter()
         if not settings.ALLOW_TEST_FIXTURES:
-            rows = engine_tables.target_rows(request.query_params)
+            params = request.query_params
+            summaries = engine_tables.target_summaries(params)
             needs_counts = "record_count" in (
-                request.query_params.get("advanced", "") + request.query_params.get("ordering", "")
+                params.get("advanced", "") + params.get("ordering", "")
             )
-            if needs_counts:
-                self._add_record_counts(rows)
-            page = self.paginate_queryset(engine_tables.filter_targets(rows, request.query_params))
+            if engine_tables.needs_detail(params):
+                # Detail-dependent filters/sorts need every row before pagination.
+                rows = engine_tables.target_rows(params, summaries)
+                if needs_counts:
+                    self._add_record_counts(rows)
+                page = self.paginate_queryset(engine_tables.filter_targets(rows, params))
+            else:
+                # Fast path: order + paginate the flat list, then fetch detail only for
+                # the visible rows (pagination before the N detail calls).
+                page = self.paginate_queryset(engine_tables.order_summaries(summaries, params))
+                page = engine_tables.target_details(page)
             if not needs_counts:
                 self._add_record_counts(page)
             response = self.get_paginated_response(page)

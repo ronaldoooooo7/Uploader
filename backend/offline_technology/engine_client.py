@@ -1,10 +1,12 @@
 import json
+from time import monotonic
 from urllib.parse import urlencode, urlsplit
 
 import urllib3
 from django.conf import settings
 from rest_framework.exceptions import NotFound, ValidationError
 
+from core.api_log import print_api_call
 from core.exceptions import ApiError
 
 _http = urllib3.PoolManager(maxsize=2)
@@ -20,14 +22,17 @@ def request(method, resource, *, params=None, payload=None):
     config = settings.ENGINE_CATALOG
     url = config["URL"].rstrip("/")
     if not url or not config["API_KEY"]:
+        print_api_call("engine", method, url or "(unconfigured)", error="URL and API key are not configured.")
         raise EngineUnavailable("The Engine catalog URL and API key must be configured.")
     if urlsplit(url).scheme not in {"http", "https"}:
+        print_api_call("engine", method, url, error="URL must use HTTP or HTTPS.")
         raise EngineUnavailable("The Engine catalog URL must use HTTP or HTTPS.")
 
     url += f"/api/{resource}"
     if params:
         url += "?" + urlencode(params)
 
+    started = monotonic()
     try:
         response = _http.request(
             method,
@@ -43,7 +48,16 @@ def request(method, resource, *, params=None, payload=None):
             redirect=False,
         )
     except urllib3.exceptions.HTTPError as exc:
+        print_api_call(
+            "engine", method, url, duration_ms=round((monotonic() - started) * 1000),
+            request_body=payload, error=f"{type(exc).__name__}: {exc}",
+        )
         raise EngineUnavailable() from exc
+    print_api_call(
+        "engine", method, url, status=response.status,
+        duration_ms=round((monotonic() - started) * 1000),
+        request_body=payload, response_body=response.data,
+    )
 
     if response.status == 404:
         raise NotFound()

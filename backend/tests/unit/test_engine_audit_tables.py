@@ -49,6 +49,38 @@ def test_engine_tables_with_test_only_inventory(monkeypatch, settings):
     assert get_table(ConsoleOutcomeList, {"stage": "queued"})["results"] == []
 
 
+def test_target_list_fetches_detail_only_for_visible_page(monkeypatch, settings):
+    settings.ALLOW_TEST_FIXTURES = False
+    summaries = [
+        {"id": index, "domain": f"d{index}.example", "business": "", "company": "",
+         "enrichStatus": "done", "language": None, "nationality": None}
+        for index in range(5)
+    ]
+    calls = []
+
+    def collection(resource):
+        assert resource == "domains/"
+        return iter(summaries)
+
+    def get_domain(domain):
+        calls.append(domain)
+        return {**next(row for row in summaries if row["domain"] == domain), "subdomains": []}
+
+    monkeypatch.setattr(engine_tables.engine_client, "collection", collection)
+    monkeypatch.setattr(engine_tables.engine_profile, "get_domain", get_domain)
+    monkeypatch.setattr("audit_inventory.views.record_counts", lambda domains: {})
+
+    page = get_table(ConsoleTargetList, {"page_size": 2})
+    assert page["count"] == 5
+    assert len(page["results"]) == 2
+    assert calls == ["d0.example", "d1.example"]  # not one detail call per domain
+
+    calls.clear()
+    detail_page = get_table(ConsoleTargetList, {"page_size": 2, "category": "Web"})
+    assert detail_page["count"] == 0
+    assert len(calls) == 5  # detail-dependent filters still read every row before paging
+
+
 def test_target_boolean_query_matches_engine_projection(monkeypatch):
     params = QueryDict(mutable=True)
     params["advanced"] = '{"type":"COND","column":"domain","operator":"contains","value":"fixture"}'
