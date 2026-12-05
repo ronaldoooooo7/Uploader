@@ -42,9 +42,9 @@ export function OverviewRoute() {
 }
 export function TargetsRoute() {
   return (
-    <SampleView subtitle="Search, filter, inspect targets and submit selected domains into the audit queue.">
+    <section>
       <TargetList />
-    </SampleView>
+    </section>
   );
 }
 export function RecordsRoute() {

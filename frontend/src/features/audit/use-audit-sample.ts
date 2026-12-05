@@ -30,11 +30,12 @@ function loadTracked() {
   }
 }
 
-export function useAuditSample() {
+export function useAuditSample(enabled = true) {
   const client = useQueryClient();
   const user = useUser().data;
   const userId = user?.id;
-  const query = useQuery(consoleOptions(userId));
+  const options = consoleOptions(userId);
+  const query = useQuery({ ...options, enabled: enabled && options.enabled });
   const { data: tracked } = useQuery({
     queryKey: ["audit-tracked-profiles"],
     queryFn: loadTracked,

@@ -55,10 +55,13 @@ def target_data(row):
     }
 
 
-def audit_data(job, domain, subdomain):
+def audit_data(job, domain=None, subdomain=None):
+    target_domain = domain if domain is not None else job["domain"]
+    raw_subdomain = subdomain["subdomain"] if subdomain is not None else job["subdomain"]
+    login_url = subdomain["loginUrl"] if subdomain is not None else job.get("loginUrl")
     return {
-        "id": str(job["id"]), "target": domain, "subdomain": _hostname(subdomain["subdomain"], domain),
-        "loginPage": subdomain["loginUrl"] or "", "sensitivity": "", "stage": job["status"],
+        "id": str(job["id"]), "target": target_domain, "subdomain": _hostname(raw_subdomain, target_domain),
+        "loginPage": login_url or "", "sensitivity": "", "stage": job["status"],
         "priority": job["priority"], "total": job["totalCount"], "checked": job["processedCount"],
         "valid": job["validCount"], "createdAt": job.get("createdAt"),
         "startedAt": job.get("startedAt"), "endedAt": job.get("endedAt"), "screenshots": [],
@@ -67,12 +70,23 @@ def audit_data(job, domain, subdomain):
 
 def get_profile(domain):
     row = get_domain(domain)
-    audits = [
-        audit_data(job, row["domain"], subdomain)
-        for subdomain in row["subdomains"]
-        for job in engine_client.collection("bruteforces/", subdomainId=subdomain["id"])
-    ]
-    audits.sort(key=lambda audit: (audit["createdAt"] or "", int(audit["id"])), reverse=True)
+    audits = []
+    page_num = 1
+    while True:
+        page = engine_client.request(
+            "GET",
+            "bruteforce-page/",
+            params={
+                "target": row["domain"],
+                "page_size": 500,
+                "ordering": "-created_at,-id",
+                "page": page_num,
+            },
+        )
+        audits.extend(audit_data(job) for job in page["results"])
+        if not page.get("next") or not page["results"]:
+            break
+        page_num += 1
     return target_data(row), audits
 
 

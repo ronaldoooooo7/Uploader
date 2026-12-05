@@ -24,6 +24,7 @@ import {
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { paths } from "@/config/paths";
+import { describeError } from "@/lib/api-error";
 import { AuditGrid, Detail, FilterSelect, Status, TargetLink } from "./audit-grid";
 import {
   auditTimestamp,
@@ -136,10 +137,11 @@ function CellPreview({ values }: { values: string[] }) {
   );
 }
 export function TargetList() {
-  const { targets, source } = useAuditSample().data;
   const [params, setParams] = useSearchParams();
   const scoped = params.get("loginPages") !== "all";
   const page = useAuditPage<Target>("targets", params, true, 10);
+  const targets = page.data?.results ?? [];
+  const sample = page.data?.source === "sample";
   const recordCount = (target: Target) => target.recordCount ?? 0;
   const [selected, setSelected] = useState<Target[]>([]);
   return (
@@ -147,7 +149,7 @@ export function TargetList() {
       {page.isError && (
         <Alert
           type="error"
-          title="Could not load targets"
+          title={describeError(page.error)}
           action={<Button onClick={() => void page.refetch()}>Retry</Button>}
         />
       )}
@@ -156,31 +158,31 @@ export function TargetList() {
         initialRuleField="Business"
         searchPlaceholder="Search target / domain name&hellip;"
         emptyText="No targets match your search"
-        initialSort={["Record Count", "descend"]}
+        initialSort={["Target (domain)", "ascend"]}
         extraFields={[
           {
             title: "Technology categories",
             value: (t) => unique(t.technologies.map((v) => v.category)).join(", "),
           },
-          ...levels.map((level) => ({
+          ...(sample ? levels : []).map((level) => ({
             title: "Sensitivity " + level.toLowerCase().replace(" ", "_"),
             value: (t: Target) =>
               t.subdomains.filter((s) => (s.sensitivity ?? "Not detected") === level).length,
           })),
         ]}
-        rows={page.data?.results ?? []}
+        rows={targets}
         remote={{
           total: page.data?.count ?? 0,
           elapsedMs: page.data?.elapsedMs,
           loading: page.isFetching,
           ordering: {
             "Target (domain)": "domain",
-            ...(source === "sample" ? { "Record Count": "record_count" } : {}),
-            Sensitivity: "sensitivity_score",
+            ...(sample
+              ? { "Record Count": "record_count", Sensitivity: "sensitivity_score", Suffix: "suffix" }
+              : {}),
             Business: "business",
             Nationality: "nationality",
             Language: "language",
-            Suffix: "suffix",
             Subdomains: "first_subdomain",
             "Login pages": "first_login_page",
             Technologies: "technologies__0__name",
@@ -220,15 +222,10 @@ export function TargetList() {
                 })
               }
             >
-              Has login page{" "}
-              <Tag>
-                {scoped
-                  ? targets.filter((target) => target.loginPages.length).length + "/" + targets.length
-                  : "All " + targets.length}
-              </Tag>
+              Has login page <Tag>{page.data?.count ?? 0}</Tag>
             </Checkbox>
             <CategoryFilter targets={targets} />
-            <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />
+            {sample && <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />}
             <FilterSelect
               label="Technology"
               name="technology"
@@ -245,6 +242,7 @@ export function TargetList() {
           },
           {
             title: "Record Count",
+            searchable: sample,
             value: recordCount,
             match: (t, term) => matchCount(recordCount(t), term),
             render: (t) => (
@@ -256,22 +254,26 @@ export function TargetList() {
           },
           {
             title: "Sensitivity",
+            searchable: sample,
             value: (t) => unique(t.subdomains.map((s) => s.sensitivity || "Not detected")).join(", "),
             match: matchesSensitivity,
             compare: (a, b) => sensitivityScore(a) - sensitivityScore(b),
-            render: (t) => (
-              <Space wrap>
-                {sensitivityCounts(t).map((count, index) => (
-                  <Tag
-                    key={levels[index]}
-                    title={levels[index] + ": " + count}
-                    color={count ? ["red", "gold", "cyan", "default"][index] : undefined}
-                  >
-                    {["High", "Med", "Low", "N/D"][index]} {count}
-                  </Tag>
-                ))}
-              </Space>
-            ),
+            render: (t) =>
+              sample ? (
+                <Space wrap>
+                  {sensitivityCounts(t).map((count, index) => (
+                    <Tag
+                      key={levels[index]}
+                      title={levels[index] + ": " + count}
+                      color={count ? ["red", "gold", "cyan", "default"][index] : undefined}
+                    >
+                      {["High", "Med", "Low", "N/D"][index]} {count}
+                    </Tag>
+                  ))}
+                </Space>
+              ) : (
+                "\u2014"
+              ),
           },
           { title: "Business", value: (t) => t.business ?? "", render: (t) => t.business || "Not enriched" },
           {
@@ -299,6 +301,7 @@ export function TargetList() {
           { title: "Language", value: (t) => t.language ?? "", render: (t) => t.language || "\u2014" },
           {
             title: "Suffix",
+            searchable: sample,
             value: (t) => t.suffix,
             render: (t) => (t.suffix ? <Tag>{t.suffix}</Tag> : "\u2014"),
           },

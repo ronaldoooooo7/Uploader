@@ -26,7 +26,7 @@ def request(method, resource, *, params=None, payload=None):
 
     url += f"/api/{resource}"
     if params:
-        url += "?" + urlencode(params)
+        url += "?" + urlencode(params, doseq=True)
 
     try:
         response = _http.request(

@@ -11,6 +11,7 @@ from rest_framework import generics, serializers
 from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.utils.urls import remove_query_param, replace_query_param
 from rest_framework.views import APIView
 
 from core.exceptions import ApiError
@@ -172,17 +173,17 @@ class ConsoleSnapshot(APIView):
     def get(self, request):
         source = credential_source()
         if not settings.ALLOW_TEST_FIXTURES:
-            targets = engine_tables.target_rows(QueryDict("loginPages=all"))
-            audits, stages = engine_tables.filter_audits(engine_tables.audit_rows(), QueryDict())
+            target_page = engine_tables.target_page(QueryDict("loginPages=all"), size=250)
+            audit_page = engine_tables.bruteforce_page(QueryDict(), size=500)
             try:
                 count = total_records()
             except ElasticError:
                 count = None
             response = Response({
-                "source": source, "targets": targets[:250], "audits": audits[:500],
+                "source": source, "targets": target_page["results"], "audits": audit_page["results"],
                 "records": [], "comments": {},
-                "counts": {"targets": len(targets), "records": count, "jobs": len(audits),
-                           "stages": dict(stages)},
+                "counts": {"targets": target_page["count"], "records": count, "jobs": audit_page["count"],
+                           "stages": audit_page["stages"]},
             })
             response["Cache-Control"] = "private, no-store"
             return response
@@ -407,6 +408,20 @@ class SubdomainComments(generics.ListAPIView):
         return super().get_queryset().filter(subdomain__hostname__iexact=self.kwargs["hostname"])
 
 
+def _engine_page_links(request, page):
+    current = page["page"]
+    url = request.build_absolute_uri()
+    previous = None
+    if page["previous"]:
+        previous = (
+            remove_query_param(url, "page")
+            if current == 2
+            else replace_query_param(url, "page", current - 1)
+        )
+    next_url = replace_query_param(url, "page", current + 1) if page["next"] else None
+    return previous, next_url
+
+
 def console_page(view, rows, transform):
     page = view.paginate_queryset(rows)
     return view.get_paginated_response([transform(item) for item in page])
@@ -468,18 +483,17 @@ class ConsoleTargetList(TargetList):
     def list(self, request, *args, **kwargs):
         started = perf_counter()
         if not settings.ALLOW_TEST_FIXTURES:
-            rows = engine_tables.target_rows(request.query_params)
-            needs_counts = "record_count" in (
-                request.query_params.get("advanced", "") + request.query_params.get("ordering", "")
+            size = self.paginator.get_page_size(request)
+            page = engine_tables.target_page(
+                request.query_params, size=size, page=request.query_params.get("page"),
             )
-            if needs_counts:
-                self._add_record_counts(rows)
-            page = self.paginate_queryset(engine_tables.filter_targets(rows, request.query_params))
-            if not needs_counts:
-                self._add_record_counts(page)
-            response = self.get_paginated_response(page)
-            response.data["elapsedMs"] = round((perf_counter() - started) * 1000)
-            return response
+            self._add_record_counts(page["results"])
+            previous, next_url = _engine_page_links(request, page)
+            return Response({
+                "count": page["count"], "results": page["results"], "previous": previous,
+                "next": next_url, "elapsedMs": round((perf_counter() - started) * 1000),
+                "source": credential_source(),
+            })
         live = credential_source() == "elastic"
         with filter_budget(bool(request.query_params.get("advanced"))):
             rows = self.filter_queryset(self.get_queryset())
@@ -494,6 +508,7 @@ class ConsoleTargetList(TargetList):
             {**target_data(target), "recordCount": counts.get(target.domain) if live else target.record_count}
             for target in page
         ])
+        response.data["source"] = credential_source()
         response.data["elapsedMs"] = round((perf_counter() - started) * 1000)
         return response
 
@@ -592,11 +607,16 @@ class ConsoleOutcomeList(OutcomeList):
     def list(self, request, *args, **kwargs):
         started = perf_counter()
         if not settings.ALLOW_TEST_FIXTURES:
-            rows, stages = engine_tables.filter_audits(engine_tables.audit_rows(), request.query_params)
-            response = self.get_paginated_response(self.paginate_queryset(rows))
-            response.data["stages"] = dict(stages)
-            response.data["elapsedMs"] = round((perf_counter() - started) * 1000)
-            return response
+            size = self.paginator.get_page_size(request)
+            page = engine_tables.bruteforce_page(
+                request.query_params, size=size, page=request.query_params.get("page"),
+            )
+            previous, next_url = _engine_page_links(request, page)
+            return Response({
+                "count": page["count"], "results": page["results"], "previous": previous,
+                "next": next_url, "stages": page["stages"],
+                "elapsedMs": round((perf_counter() - started) * 1000),
+            })
         rows = self.filter_queryset(self.get_queryset())
         stages = {row["stage"]: row["count"] for row in rows.order_by().values("stage").annotate(count=Count("pk"))}
         stages["all"] = sum(stages.values())

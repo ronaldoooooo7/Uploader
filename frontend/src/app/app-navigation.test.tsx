@@ -109,6 +109,8 @@ it("navigates from upload history to the four audit pages as a regular user", as
       await screen.findByText("Credential Records", { selector: "h1" }, { timeout: 8000 }),
     ).toBeInTheDocument();
     expect(new URLSearchParams(window.location.search).get("status")).toBe("valid");
+    const snapshotRequests = () => get.mock.calls.filter(([url]) => url === "/audit/console/").length;
+    const beforeTargets = snapshotRequests();
     fireEvent.click(nav.getByText("Target List"));
     await screen.findByText("Target inventory", {}, { timeout: 8000 });
     fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "shopnova" } });
@@ -121,7 +123,9 @@ it("navigates from upload history to the four audit pages as a regular user", as
     expect(new URLSearchParams(window.location.search).has("column.Target (domain)")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
     expect(new URLSearchParams(window.location.search).get("column.Target (domain)")).toBe("shopnova.com");
-    fireEvent.click((await screen.findAllByRole("link", { name: "shopnova.com" }))[0]);
+    const targetLink = (await screen.findAllByRole("link", { name: "shopnova.com" }))[0];
+    expect(snapshotRequests()).toBe(beforeTargets);
+    fireEvent.click(targetLink);
     expect(
       await screen.findByRole("heading", { name: "Target Profile", level: 1 }, { timeout: 8000 }),
     ).toBeInTheDocument();

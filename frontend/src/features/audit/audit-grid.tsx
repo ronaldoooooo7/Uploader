@@ -109,6 +109,7 @@ export function FilterSelect({
 
 type Field<Row> = {
   title: string;
+  searchable?: boolean;
   value: (r: Row) => string | number;
   render?: (r: Row) => ReactNode;
   width?: number;
@@ -171,7 +172,9 @@ export function AuditGrid<Row extends object>({
   const searchKey = scope + "q";
   const ruleKey = scope + "rule";
   const manualKey = scope + "query";
-  const allFields = [...fields, ...extraFields].filter((f) => f.title !== "Password");
+  const allFields = [...fields, ...extraFields].filter(
+    (f) => f.title !== "Password" && f.searchable !== false,
+  );
   const meta = Object.fromEntries(
     allFields.map((f) => {
       const type = columnType(columnKey(f.title));
@@ -368,7 +371,7 @@ export function AuditGrid<Row extends object>({
       : { defaultSortOrder: initialSort?.[0] === f.title ? initialSort[1] : undefined }),
     width: f.width ?? 160,
     filterIcon:
-      remote?.hideColumnFilters || inlineFilters || f.title === "Password"
+      remote?.hideColumnFilters || inlineFilters || f.title === "Password" || f.searchable === false
         ? undefined
         : (active) => (
             <SearchOutlined
@@ -380,7 +383,7 @@ export function AuditGrid<Row extends object>({
       ? [params.get(scope + "column." + f.title)!]
       : null,
     filterDropdown:
-      remote?.hideColumnFilters || inlineFilters || f.title === "Password"
+      remote?.hideColumnFilters || inlineFilters || f.title === "Password" || f.searchable === false
         ? undefined
         : ({ selectedKeys, setSelectedKeys, close }) => {
             const apply = (term: string) => {

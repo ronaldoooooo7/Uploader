@@ -53,7 +53,7 @@ export function QueueDialog({
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const { isAdmin, data } = useAuditSample();
+  const { isAdmin, data } = useAuditSample(open);
   const { message } = App.useApp();
   const groups = targets
     .map((t) => ({
