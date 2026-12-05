@@ -11,25 +11,25 @@ def test_profile_maps_multiple_engine_subdomains_and_audit_dates(monkeypatch):
             {"id": 11, "subdomain": "static.fixture.example", "loginUrl": None, "technologies": []},
         ],
     }
-    jobs = {
-        10: [{"id": 31, "status": "done", "priority": 2, "totalCount": 4,
-              "processedCount": 4, "validCount": 1, "createdAt": "2026-11-25",
-              "startedAt": "2026-11-26", "endedAt": "2026-11-27"}],
-        11: [{"id": 32, "status": "done", "priority": 0, "totalCount": 0,
-              "processedCount": 0, "validCount": 0, "createdAt": None,
-              "startedAt": None, "endedAt": None}],
-    }
+    jobs = [
+        {"id": 31, "subdomainId": 10, "domain": "fixture.example", "subdomain": "portal",
+         "loginUrl": "https://portal.fixture.example/login", "status": "done", "priority": 2,
+         "totalCount": 4, "processedCount": 4, "validCount": 1, "createdAt": "2026-11-25",
+         "startedAt": "2026-11-26", "endedAt": "2026-11-27"},
+        {"id": 32, "subdomainId": 11, "domain": "fixture.example", "subdomain": "static.fixture.example",
+         "loginUrl": None, "status": "done", "priority": 0, "totalCount": 0, "processedCount": 0,
+         "validCount": 0, "createdAt": None, "startedAt": None, "endedAt": None},
+    ]
 
-    def domain_detail(method, resource):
-        assert (method, resource) == ("GET", "domains/fixture.example/")
-        return domain
+    def request(method, resource, *, params=None):
+        assert method == "GET"
+        if resource == "domains/fixture.example/":
+            return domain
+        assert resource == "bruteforce-page/"
+        assert params["target"] == "fixture.example"
+        return {"results": jobs, "next": None}
 
-    def job_collection(resource, *, subdomainId):
-        assert resource == "bruteforces/"
-        return jobs[subdomainId]
-
-    monkeypatch.setattr(engine_profile.engine_client, "request", domain_detail)
-    monkeypatch.setattr(engine_profile.engine_client, "collection", job_collection)
+    monkeypatch.setattr(engine_profile.engine_client, "request", request)
 
     target, audits = engine_profile.get_profile("fixture.example")
 

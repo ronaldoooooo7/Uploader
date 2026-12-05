@@ -1,11 +1,10 @@
-from contextlib import nullcontext
 from types import SimpleNamespace
 
 from django.http import QueryDict
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from audit_inventory import engine_tables
-from audit_inventory.views import ConsoleOutcomeList, ConsoleTargetList, CredentialRecords
+from audit_inventory.views import ConsoleOutcomeList, ConsoleSnapshot, ConsoleTargetList, CredentialRecords
 from offline_technology.views import TechnologyPropertyListView
 
 
@@ -28,18 +27,46 @@ def test_engine_tables_with_test_only_inventory(monkeypatch, settings):
         "technologies": [{"version": "2", "technology": {"name": "Portal", "categories": [{"name": "Web"}]}}],
     }
     audit = {
-        "id": 3, "subdomainId": 2, "status": "done", "priority": 2, "totalCount": 9,
-        "processedCount": 8, "validCount": 1, "createdAt": "2026-11-25",
+        "id": 3, "subdomainId": 2, "domain": "fixture.example", "subdomain": "portal",
+        "loginUrl": "https://portal.fixture.example/login", "status": "done", "priority": 2,
+        "totalCount": 9, "processedCount": 8, "validCount": 1, "createdAt": "2026-11-25",
         "startedAt": "2026-11-26", "endedAt": "2026-11-27",
     }
-    collections = {"domains/": [domain], "subdomains/": [subdomain], "bruteforces/": [audit]}
-    monkeypatch.setattr(engine_tables.engine_client, "collection", lambda resource: iter(collections[resource]))
-    monkeypatch.setattr(engine_tables.engine_profile, "get_domain", lambda _: {**domain, "subdomains": [subdomain]})
     monkeypatch.setattr("audit_inventory.views.record_counts", lambda domains: {name: 42 for name in domains})
-    target_page = get_table(ConsoleTargetList, {"category": "Web", "ordering": "-record_count", "page_size": 1})
-    assert target_page["count"] == 1
+    monkeypatch.setattr("audit_inventory.views.total_records", lambda: 99)
+    calls = []
+
+    def request(method, resource, *, params):
+        calls.append((method, resource, params))
+        if resource == "target-page/":
+            return {
+                "count": 545, "page": 2, "next": "http://engine.test/next/",
+                "previous": "http://engine.test/previous/",
+                "results": [{**domain, "subdomains": [subdomain]}],
+            }
+        assert resource == "bruteforce-page/"
+        if params.get("stage") == "queued":
+            return {
+                "count": 0, "page": 1, "next": None, "previous": None,
+                "stages": {"done": 1, "all": 1}, "results": [],
+            }
+        return {
+            "count": 1, "page": 1, "next": None, "previous": None,
+            "stages": {"done": 1, "all": 1}, "results": [audit],
+        }
+
+    monkeypatch.setattr(engine_tables.engine_client, "request", request)
+    target_page = get_table(ConsoleTargetList, {
+        "category": ["Web", "CMS"], "ordering": "-first_subdomain", "page_size": 1, "page": 2,
+    })
+    assert target_page["count"] == 545 and "engine.test" not in target_page["next"]
+    assert calls == [("GET", "target-page/", {
+        "category": ["Web", "CMS"], "loginPages": "present", "ordering": "-first_subdomain",
+        "page_size": 1, "page": "2",
+    })]
     assert target_page["results"][0]["loginPages"] == [subdomain["loginUrl"]]
     assert target_page["results"][0]["recordCount"] == 42
+
     job_page = get_table(ConsoleOutcomeList, {"stage": "done", "from": "2026-11-25T00:00:00Z"})
     assert job_page["stages"] == {"done": 1, "all": 1}
     job = job_page["results"][0]
@@ -48,45 +75,22 @@ def test_engine_tables_with_test_only_inventory(monkeypatch, settings):
     )
     assert get_table(ConsoleOutcomeList, {"stage": "queued"})["results"] == []
 
-
-def test_target_list_fetches_detail_only_for_visible_page(monkeypatch, settings):
-    settings.ALLOW_TEST_FIXTURES = False
-    summaries = [
-        {"id": index, "domain": f"d{index}.example", "business": "", "company": "",
-         "enrichStatus": "done", "language": None, "nationality": None}
-        for index in range(5)
-    ]
-    calls = []
-
-    def collection(resource):
-        assert resource == "domains/"
-        return iter(summaries)
-
-    def get_domain(domain):
-        calls.append(domain)
-        return {**next(row for row in summaries if row["domain"] == domain), "subdomains": []}
-
-    monkeypatch.setattr(engine_tables.engine_client, "collection", collection)
-    monkeypatch.setattr(engine_tables.engine_profile, "get_domain", get_domain)
-    monkeypatch.setattr("audit_inventory.views.record_counts", lambda domains: {})
-
-    page = get_table(ConsoleTargetList, {"page_size": 2})
-    assert page["count"] == 5
-    assert len(page["results"]) == 2
-    assert calls == ["d0.example", "d1.example"]  # not one detail call per domain
-
     calls.clear()
-    detail_page = get_table(ConsoleTargetList, {"page_size": 2, "category": "Web"})
-    assert detail_page["count"] == 0
-    assert len(calls) == 5  # detail-dependent filters still read every row before paging
+    snapshot = get_table(ConsoleSnapshot, {})
+    assert [resource for _, resource, _ in calls] == ["target-page/", "bruteforce-page/"]
+    assert snapshot["counts"] == {"targets": 545, "records": 99, "jobs": 1, "stages": {"done": 1, "all": 1}}
 
 
-def test_target_boolean_query_matches_engine_projection(monkeypatch):
+def test_target_page_passes_boolean_search_to_engine(monkeypatch):
     params = QueryDict(mutable=True)
     params["advanced"] = '{"type":"COND","column":"domain","operator":"contains","value":"fixture"}'
-    monkeypatch.setattr(engine_tables, "filter_budget", lambda _: nullcontext())
-    rows = engine_tables.filter_targets([{"domain": "fixture.example"}, {"domain": "other.example"}], params)
-    assert rows == [{"domain": "fixture.example"}]
+
+    def request(method, resource, *, params):
+        assert params["advanced"].endswith('"fixture"}')
+        return {"count": 0, "results": []}
+
+    monkeypatch.setattr(engine_tables.engine_client, "request", request)
+    assert engine_tables.target_page(params, size=10)["results"] == []
 
 
 def test_credential_records_table_with_mock_elasticsearch(monkeypatch, settings):

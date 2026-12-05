@@ -101,10 +101,13 @@ export function useAuditPage<Row extends Target | Job>(
     enabled: enabled && id !== undefined,
     queryFn: async ({ signal }) =>
       (
-        await api.get<{ count: number; results: Row[]; stages?: Record<string, number>; elapsedMs?: number }>(
-          "/audit/" + kind + "/",
-          { params: query, signal },
-        )
+        await api.get<{
+          count: number;
+          results: Row[];
+          stages?: Record<string, number>;
+          elapsedMs?: number;
+          source?: ConsoleData["source"];
+        }>("/audit/" + kind + "/", { params: query, signal })
       ).data,
   });
 }
