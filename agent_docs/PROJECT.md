@@ -313,6 +313,7 @@ reader                         uploader                              reader stat
 | D67 | Keep four Markdown files in `agent_docs/`. Store audit requirements in `PROJECT.md`, put setup and testing in `OPERATIONS.md`, and use the canonical name `CHANGE-LOG.md`. Preserve historical content pending owner approval of cuts. | owner direction, 2026-11-29 |
 | D68 | Move the Offline Technology catalog to Engine's endpoints and technologies APIs. Keep Engine changes subject to separate owner approval and use a separate branch for any approved Engine work. | owner request, 2026-11-30 |
 | D69 | Replace browser SHA-256 file hashing and `UploadedFile.sha256` (supersedes D66) with server-side `(original_filename, size_bytes)` duplicate detection against non-expired uploads (`duplicate_upload`, HTTP 409). Removes client hashing, `@noble/hashes`, and the `sha256` column/constraint via migration `0005`. | owner request, 2026-12-06 |
+| D70 | Target List modal UI: show technology version in its own column (not joined to the name); group Login Pages viewer URLs under their subdomains; in the Audit submission modal allow domains to collapse/expand, add a search box, and pre-fill each domain's queue priority from the existing audit job priority instead of the fallback. Scope is Target List only; the Target Profile subdomain technology editor keeps its current combined text. | owner UI feedback, 2026-12-07 |
 
 ---
 
@@ -781,8 +782,8 @@ Title **Target List**. Subtitle **Search, filter, inspect targets and submit sel
 4. **Sensitivity**: four compact count pills **High**, **Med**, **Low**, **N/D** with zero-state styling; title includes full level counts.
 5. **Business**: value or **Not enriched**.
 6. **Subdomains**: inline list preview and count; click opens list viewer.
-7. **Login Pages**: inline preview and count; click opens list viewer.
-8. **Technologies**: names preview and total; click opens grouped-by-category technology viewer.
+7. **Login Pages**: inline preview and count; click opens viewer with URLs grouped under their subdomains.
+8. **Technologies**: names preview and total; click opens grouped-by-category technology viewer with separate Technology/Version/Count columns.
 9. **Nationality**: inline SVG flag + country code; unknown code is plain monospace; empty `—`.
 10. **Language**: language or `—`.
 11. **Suffix**: suffix pill.
@@ -918,11 +919,11 @@ Modal **Admin: Tracked Quick Profiles** is opened by sidebar **Edit**. Eligibili
 
 ##### 5.1 Generic list viewer
 
-Trigger: Target List Subdomains or Login Pages cell. Title is `Subdomains — {domain}` or `Login Pages — {domain}`; badge total. Client-side search **Search items…**, filtered count `N / M`, **No items match "{query}".** when empty. Each item monospace with Copy button. Footer **Copy All** (newline-separated) and **Done**; backdrop/icon closes.
+Trigger: Target List Subdomains cell. Title is `Subdomains — {domain}`; badge total. Client-side search **Search items…**, filtered count `N / M`, **No items match "{query}".** when empty. Each item monospace with Copy button. Footer **Copy All** (newline-separated) and **Done**; backdrop/icon closes. The **Login Pages** cell has its own viewer: title `Login pages / {domain}`, search **Search subdomains or login URLs**, URLs grouped under their subdomain (each subdomain label above its copyable URL), **No login pages match "{query}".** when empty, **Copy All** of the URLs. Derived from `subdomains[].loginPage`, not the flat `loginPages` list.
 
 ##### 5.2 Target technology viewer
 
-Trigger: Target List Technologies cell. Title is `Technologies — {domain}`, total badge. Client-side search technology name/version/category; groups by category. Group order by summed usage descending then category; entries by count descending then name. Each entry shows name, version or `n/a`, frequency bar, `×count`, copy item. Footer **Copy All** (formatted category lines) and **Done**. No-match text **No technologies match "{query}".** Closing via Done/icon/backdrop.
+Trigger: Target List Technologies cell. Title is `Technologies — {domain}`, total badge. Client-side search technology name/version/category; groups by category in a Collapse expanded by default. Group order by summed usage descending then category; entries by count descending then name. Each group renders a small table with separate **Technology**, **Version** (`n/a` rendered as `—`) and **Count** columns — the version is never joined to the name. Footer **Copy All** (formatted category lines) and **Done**. No-match text **No technologies match "{query}".** Closing via Done/icon/backdrop.
 
 ##### 5.3 Subdomain technology editor modal
 
@@ -936,8 +937,8 @@ Trigger: Profile Technologies cell or **Add tech**. Title **Technologies — {su
 
 Trigger: Target List selected queue action, Target Profile Queue for Audit, or per-subdomain Queue for Audit. Modal title **Confirm Audit Submission**. Warning copy: **Long-running process warning:** submission initiates active credential validation against each selected subdomain’s login page; review checklist and priorities. Scrollable tree shows domains and their login-page subdomains; only subdomains with nonblank login URL are children. Domain with no URL shows **No login pages** / “No subdomains with login page URLs available to audit.”
 
-- Overall **Fallback Queue Priority (0–10)** slider + number, default 5. Labels: P≥8 **Urgent**, P≥5 **Normal**, else **Low**. Cascade is Subdomain → Domain → Fallback; higher = earlier.
-- Tree summary: **Targets & Subdomains Checklist (N subdomains across N targets · N records)**; buttons **Select all**, **Unselect all**. Parent checkbox controls all its child login pages and supports native indeterminate display. Child checkbox toggles individual URL.
+- Overall **Fallback Queue Priority (0–10)** slider + number, default 5. Labels: P≥8 **Urgent**, P≥5 **Normal**, else **Low**. Cascade is Subdomain → Domain → Fallback; higher = earlier. On open, each domain is pre-filled from the most recent existing audit job for that domain (blue **Inherited P#** tag); editing overrides it. Domains without a job keep the "Inherit" placeholder and fall back to 5.
+- Tree summary: **Targets & Subdomains Checklist (N subdomains across N targets · N records)**; buttons **Select all**, **Unselect all**. Search **Search targets, subdomains or login pages** filters domains and child rows across domain, subdomain and URL; **No targets match "{query}".** when empty. Each domain is a Collapse panel expanded by default and can be collapsed/expanded independently; its checkbox and priority control stay in the header and do not toggle the panel. Parent checkbox controls all its child login pages and supports native indeterminate display. Child checkbox toggles individual URL.
 - Each parent row domain + `checked/total subdomains`, selected record sum. Optional domain priority number 0–10; blank inherits fallback. Domain input disabled when no selected child. Each child shows subdomain, `{n} rec`, login URL, effective inherited priority label (`P#`, `Domain P#`, `Fallback P#`), optional priority field; unchecked child priority disabled. Entering priority clamps 0–10; blank means inherit.
 - `openAuditQueueModal` defaults all candidate subdomains checked in tree as built; `openSingleTargetAuditModal` same for one domain; single-subdomain launch builds one checked child. Confirmation uses child priority if provided, else domain priority if provided, else fallback. If none selected, toast **Select at least one subdomain to submit to the audit queue.** and leaves modal open. **Cancel** / close/backdrop discards. **Confirm & Enqueue N Subdomains** disabled at zero; on success enqueues/updates each URL job, clears Target List selection, closes, renders, toast **Enqueued N login page(s) into the audit queue.** with action link **Open Audit Monitor →**.
 

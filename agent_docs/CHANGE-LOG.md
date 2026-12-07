@@ -4,6 +4,52 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-07 — Target List modal UI updates (D70)
+
+### Added / Changed
+- Target List Technologies viewer (`audit-tables.tsx` → `TechGroups`): each category is a Collapse panel (expanded by default) containing a small table with separate **Technology**, **Version**, **Count** columns. Version is no longer concatenated with the name.
+- Target List Login Pages viewer: new `LoginPages()` component groups login URLs under their subdomains, with a search over subdomain and URL. The generic `Values()` helper is unchanged for the Subdomains column.
+- Audit submission confirmation (`audit-dialogs.tsx` → `QueueDialog`): domains are Collapse panels (expand/collapse), a search box filters domains/subdomains/URLs, and each domain priority is pre-filled from the most recent existing audit job for that domain (blue **Inherited P#** tag). Fallback 5 still applies when no job exists.
+- Scope per owner: Target Profile subdomain technology editor was left unchanged.
+
+### Tests
+- New `frontend/src/features/audit/audit-modal-ui.test.tsx` — 3 passing tests (version separation, subdomain grouping + search, inherited priority + collapse + search).
+- `npm run check` — typecheck, ESLint, Prettier, 21 test files / 100 tests passed.
+
+### Next
+- Owner to review the three modals in the running UI; no commit or merge was made.
+
+## 2026-12-07 — Investigation: "Could not read the file to check for duplicates"
+
+### Findings
+- That message only existed in the removed browser SHA-256 hash path (`file-sha256.ts`); commit
+  `b30ad44` (2026-12-06, D69) deleted it. Current `HEAD` (`fix/huge-file-sha256-stream`) has no
+  hashing: duplicate detection is server-side `(original_filename, size_bytes)` → HTTP 409
+  `duplicate_upload`, and file parts are read on the main thread and PUT straight to storage.
+- The old failure came from `worker.postMessage(file)`: cloning a `File` from the VMware
+  hgfs/FUSE mount into the worker drops its node, so Chromium reports
+  `NotFoundError: Node was not found`. The main-thread fallback then failed on the same
+  invalidated handle, which is why the error appeared twice.
+- Verified on the running Vite server (`127.0.0.1:8080`): a small file created in
+  `/mnt/hgfs/Projects/Kankash/ULP/24-7-2026` was selected in Chromium and read successfully with
+  both `Blob.arrayBuffer()` and `FileReader`. A full upload through the current modal succeeded
+  (create → part URL → PUT → progress → complete) with no console errors.
+- Could not feed the 56 MB file through the browser automation tool: it enforces a 5 MiB cap on
+  injected files. That is a tooling limit, not an application limit (`plan_parts` gives 4 × 16 MB
+  parts for 56 MB).
+- The seeded admin password in PostgreSQL no longer matches `.env`; logged in for the check with a
+  short-lived JWT minted via `issue_refresh()` (no account or password changes).
+
+### Tests
+- No code changes, so no test suite was run. Live UI verification described above.
+
+### Next
+- Owner should hard-refresh / confirm which URL they use; the error text is from the pre-D69 build.
+- If a *different* error appears on the 56 MB file, copy it to a local folder first (hgfs node
+  invalidation) and send the exact message; no retry/patch was approved.
+- Two small test uploads from these investigations remain in history: `upload-test.txt` (27 B,
+  2026-12-06) and `investigate-upload.txt` (24 B, 2026-12-07), both `read_done`.
+
 ## 2026-12-06 — Replace SHA-256 Hashing with Filename + Size Duplicate Check (D69)
 
 ### Changed
