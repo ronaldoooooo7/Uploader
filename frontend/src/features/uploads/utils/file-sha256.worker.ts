@@ -1,17 +1,19 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
+import { hashFileSha256 } from "./hash-file-stream";
 
-const CHUNK_BYTES = 4 * 1024 * 1024;
+export type WorkerHashResult =
+  { ok: true; digest: string } | { ok: false; error: { name: string; message: string } };
 
 self.onmessage = async ({ data: file }: MessageEvent<File>) => {
   try {
-    const hash = sha256.create();
-    for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {
-      const chunk = await file.slice(offset, offset + CHUNK_BYTES).arrayBuffer();
-      hash.update(new Uint8Array(chunk));
-    }
-    self.postMessage(bytesToHex(hash.digest()));
-  } catch {
-    self.postMessage(null);
+    const digest = await hashFileSha256(file);
+    const result: WorkerHashResult = { ok: true, digest };
+    self.postMessage(result);
+  } catch (error) {
+    const serialized =
+      error instanceof Error
+        ? { name: error.name || "Error", message: error.message }
+        : { name: "Error", message: String(error) };
+    const result: WorkerHashResult = { ok: false, error: serialized };
+    self.postMessage(result);
   }
 };

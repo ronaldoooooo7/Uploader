@@ -11,6 +11,7 @@ export default defineConfig({
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
   build: { chunkSizeWarningLimit: 1500 }, // one bundle is fine on the internal network
+  worker: { format: "es" },
   server: {
     port: 8080,
     proxy: {

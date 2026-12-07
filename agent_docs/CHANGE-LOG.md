@@ -4,6 +4,20 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-06 — Huge File Duplicate-Check Hashing
+
+### Changed
+- Switched client-side SHA-256 hashing (`hash-file-stream.ts` + `file-sha256.worker.ts`) to sequential `file.stream()` reading (with chunked `slice().arrayBuffer()` fallback) instead of creating separate `file.slice()` reads per 4 MiB chunk on large files.
+- Added ES worker output format (`worker: { format: "es" }` in `frontend/vite.config.ts`) to match `{ type: "module" }`.
+- Added main-thread chunked fallback when the Web Worker fails to initialize or run, and preserved underlying file-read error details (e.g. `NotReadableError`) in `fileSha256` (`frontend/src/features/uploads/utils/file-sha256.ts`).
+
+### Tests
+- `npm run check` (`tsc --noEmit`, `eslint .`, `prettier --check .`, `vitest run`): 21 test files, 102 tests passed (including 5 new tests in `file-sha256.test.ts`).
+- `npm run build` passed.
+
+### Next
+- Owner to manually test uploading `huge-file.txt` at `http://127.0.0.1:8081/`.
+
 ## 2026-12-01 — Engine Target List and Audit Monitor
 
 - The live audit console, Target List, and Audit Monitor read Engine inventory and audit records.
