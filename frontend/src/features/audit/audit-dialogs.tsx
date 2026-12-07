@@ -70,6 +70,28 @@ export function QueueDialog({
   const [priorities, setPriorities] = useState<Record<string, number | null>>({});
   const [fallback, setFallback] = useState(5);
   const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState("");
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  /** The newest existing audit job for a domain supplies its inherited queue priority. */
+  const auditPriority = (domain: string): number | null => {
+    const jobs = data.audits
+      .filter((job) => job.target === domain && typeof job.priority === "number")
+      .sort((a, b) =>
+        String(b.startedAt ?? b.createdAt ?? "").localeCompare(String(a.startedAt ?? a.createdAt ?? "")),
+      );
+    return jobs[0]?.priority ?? null;
+  };
+  const term = search.trim().toLowerCase();
+  const visibleGroups = term
+    ? groups
+        .map((group) => ({
+          ...group,
+          pages: group.pages.filter((page) =>
+            [group.domain, page.subdomain, page.loginPage].join(" ").toLowerCase().includes(term),
+          ),
+        }))
+        .filter((group) => group.pages.length)
+    : groups;
   function toggle(names: string[], enabled: boolean) {
     setChecked((prev) =>
       enabled ? [...new Set([...prev, ...names])] : prev.filter((n) => !names.includes(n)),
@@ -109,8 +131,15 @@ export function QueueDialog({
         size={hostname ? "small" : "middle"}
         onClick={() => {
           setChecked(names);
-          setPriorities({});
+          const inherited: Record<string, number> = {};
+          for (const group of groups) {
+            const priority = auditPriority(group.domain);
+            if (priority != null) inherited[group.domain] = priority;
+          }
+          setPriorities(inherited);
           setFallback(5);
+          setSearch("");
+          setCollapsed([]);
           setOpen(true);
         }}
       >
@@ -189,55 +218,94 @@ export function QueueDialog({
               Unselect all
             </Button>
           </Space>
+          <Input.Search
+            aria-label="Search targets, subdomains or login pages"
+            placeholder="Search targets, subdomains or login pages"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            allowClear
+          />
+          {!visibleGroups.length && (
+            <Typography.Text type="secondary">No targets match &quot;{search}&quot;.</Typography.Text>
+          )}
           <Flex vertical gap={12} className="audit-queue-tree">
-            {groups.map((t) => (
-              <div key={t.domain}>
-                <Flex gap={8} align="center" wrap="wrap">
-                  <Checkbox
-                    disabled={!t.pages.length}
-                    checked={t.pages.length > 0 && t.pages.every((s) => checked.includes(s.loginPage))}
-                    indeterminate={
-                      t.pages.some((s) => checked.includes(s.loginPage)) &&
-                      !t.pages.every((s) => checked.includes(s.loginPage))
-                    }
-                    onChange={(e) =>
-                      toggle(
-                        t.pages.map((s) => s.loginPage),
-                        e.target.checked,
-                      )
-                    }
-                  >
-                    {t.domain} ({t.pages.filter((s) => checked.includes(s.loginPage)).length}/{t.pages.length}{" "}
-                    subdomains)
-                  </Checkbox>
-                  {priority(t.domain, t.domain, !t.pages.some((s) => checked.includes(s.loginPage)))}
-                </Flex>
-                {!t.pages.length && <Typography.Text type="secondary">No login pages</Typography.Text>}
-                {t.pages.map((s) => (
-                  <Flex className="audit-queue-child" wrap="wrap" align="center" key={s.loginPage} gap={8}>
-                    <Checkbox
-                      checked={checked.includes(s.loginPage)}
-                      onChange={(e) => toggle([s.loginPage], e.target.checked)}
-                    >
-                      {s.subdomain} ({recordCount(t.domain, s.loginPage)} rec)
-                    </Checkbox>
-                    <span>{s.loginPage}</span>
-                    <Tag>
-                      {priorities[s.loginPage] != null
-                        ? "P" + priorities[s.loginPage]
-                        : priorities[t.domain] != null
-                          ? "Domain P" + priorities[t.domain]
-                          : "Fallback P" + fallback}
-                    </Tag>
-                    {priority(
-                      s.loginPage,
-                      s.subdomain + " (" + s.loginPage + ")",
-                      !checked.includes(s.loginPage),
+            <Collapse
+              activeKey={visibleGroups
+                .map((group) => group.domain)
+                .filter((domain) => !collapsed.includes(domain))}
+              onChange={(keys) => {
+                const active = Array.isArray(keys) ? keys : [keys];
+                setCollapsed(
+                  visibleGroups.map((group) => group.domain).filter((domain) => !active.includes(domain)),
+                );
+              }}
+              items={visibleGroups.map((t) => ({
+                key: t.domain,
+                label: (
+                  <Flex gap={8} align="center" wrap="wrap">
+                    <span onClick={(event) => event.stopPropagation()}>
+                      <Checkbox
+                        disabled={!t.pages.length}
+                        checked={t.pages.length > 0 && t.pages.every((s) => checked.includes(s.loginPage))}
+                        indeterminate={
+                          t.pages.some((s) => checked.includes(s.loginPage)) &&
+                          !t.pages.every((s) => checked.includes(s.loginPage))
+                        }
+                        onChange={(e) =>
+                          toggle(
+                            t.pages.map((s) => s.loginPage),
+                            e.target.checked,
+                          )
+                        }
+                      >
+                        {t.domain} ({t.pages.filter((s) => checked.includes(s.loginPage)).length}/
+                        {t.pages.length} subdomains)
+                      </Checkbox>
+                    </span>
+                    {priorities[t.domain] != null && auditPriority(t.domain) === priorities[t.domain] && (
+                      <Tag color="blue">Inherited P{priorities[t.domain]}</Tag>
                     )}
+                    <span onClick={(event) => event.stopPropagation()}>
+                      {priority(t.domain, t.domain, !t.pages.some((s) => checked.includes(s.loginPage)))}
+                    </span>
                   </Flex>
-                ))}
-              </div>
-            ))}
+                ),
+                children: (
+                  <Flex vertical gap={8} className="audit-queue-children">
+                    {!t.pages.length && <Typography.Text type="secondary">No login pages</Typography.Text>}
+                    {t.pages.map((s) => (
+                      <Flex
+                        className="audit-queue-child"
+                        wrap="wrap"
+                        align="center"
+                        key={s.loginPage}
+                        gap={8}
+                      >
+                        <Checkbox
+                          checked={checked.includes(s.loginPage)}
+                          onChange={(e) => toggle([s.loginPage], e.target.checked)}
+                        >
+                          {s.subdomain} ({recordCount(t.domain, s.loginPage)} rec)
+                        </Checkbox>
+                        <span>{s.loginPage}</span>
+                        <Tag>
+                          {priorities[s.loginPage] != null
+                            ? "P" + priorities[s.loginPage]
+                            : priorities[t.domain] != null
+                              ? "Domain P" + priorities[t.domain]
+                              : "Fallback P" + fallback}
+                        </Tag>
+                        {priority(
+                          s.loginPage,
+                          s.subdomain + " (" + s.loginPage + ")",
+                          !checked.includes(s.loginPage),
+                        )}
+                      </Flex>
+                    ))}
+                  </Flex>
+                ),
+              }))}
+            />
           </Flex>
         </Flex>
       </Modal>

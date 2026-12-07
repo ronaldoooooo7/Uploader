@@ -136,6 +136,48 @@ function CellPreview({ values }: { values: string[] }) {
     </span>
   );
 }
+/** Login URLs belong to subdomains, so the viewer groups them instead of listing bare URLs. */
+export function LoginPages({ target }: { target: Target }) {
+  const [search, setSearch] = useState("");
+  const pages = target.subdomains
+    .filter((sub) => Boolean(sub.loginPage))
+    .map((sub) => ({ subdomain: sub.subdomain, url: sub.loginPage! }));
+  if (!pages.length) return <span>&mdash;</span>;
+  const visible = pages.filter((page) =>
+    [page.subdomain, page.url].join(" ").toLowerCase().includes(search.toLowerCase()),
+  );
+  return (
+    <Detail
+      buttonClassName="audit-preview-button"
+      label={<CellPreview values={pages.map((page) => page.url)} />}
+      title={"Login pages / " + target.domain}
+    >
+      <Input.Search
+        aria-label="Search subdomains or login URLs"
+        placeholder="Search subdomains or login URLs"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
+      {visible.length ? (
+        <Flex vertical gap={8}>
+          {visible.map((page) => (
+            <Flex vertical gap={2} key={page.subdomain + page.url}>
+              <Typography.Text strong>{page.subdomain}</Typography.Text>
+              <Typography.Text copyable>{page.url}</Typography.Text>
+            </Flex>
+          ))}
+        </Flex>
+      ) : (
+        <Typography.Text type="secondary">
+          {pages.length
+            ? 'No login pages match "' + search + '".'
+            : "No login pages recorded for this target."}
+        </Typography.Text>
+      )}
+      <CopyValues values={pages.map((page) => page.url)} />
+    </Detail>
+  );
+}
 export function TargetList() {
   const [params, setParams] = useSearchParams();
   const scoped = params.get("loginPages") !== "all";
@@ -284,9 +326,7 @@ export function TargetList() {
           {
             title: "Login pages",
             value: (t) => t.loginPages.filter(Boolean).join(", "),
-            render: (t) => (
-              <Values values={t.loginPages.filter((x): x is string => !!x)} title="Login pages" />
-            ),
+            render: (t) => <LoginPages target={t} />,
           },
           {
             title: "Technologies",
@@ -1285,7 +1325,7 @@ function CategoryFilter({ targets }: { targets: Target[] }) {
     </Popover>
   );
 }
-function TechGroups({ target, preview = false }: { target: Target; preview?: boolean }) {
+export function TechGroups({ target, preview = false }: { target: Target; preview?: boolean }) {
   const [search, set] = useState("");
   const techs = target.technologies.filter((t) =>
     [t.name, t.version, t.category].join(" ").toLowerCase().includes(search.toLowerCase()),
@@ -1307,20 +1347,41 @@ function TechGroups({ target, preview = false }: { target: Target; preview?: boo
         value={search}
         onChange={(e) => set(e.target.value)}
       />
+      {!techs.length && (
+        <Typography.Text type="secondary">
+          {target.technologies.length
+            ? 'No technologies match "' + search + '".'
+            : "No technologies recorded."}
+        </Typography.Text>
+      )}
       <Collapse
+        defaultActiveKey={[...new Set(techs.map((t) => t.category))]}
         items={[...new Set(techs.map((t) => t.category))].map((cat) => ({
           key: cat,
           label: cat,
           children: (
-            <ul>
-              {techs
-                .filter((t) => t.category === cat)
-                .map((t, i) => (
-                  <li key={i}>
-                    {t.name} {t.version} ({t.count})
-                  </li>
-                ))}
-            </ul>
+            <DetailTable<(typeof techs)[number]>
+              size="small"
+              pagination={false}
+              rowKey={(t) => [t.name, t.version, t.category].join("|")}
+              dataSource={techs.filter((t) => t.category === cat)}
+              columns={[
+                { title: "Technology", dataIndex: "name", key: "name" },
+                {
+                  title: "Version",
+                  dataIndex: "version",
+                  key: "version",
+                  render: (version: string | null) => version?.trim() || "\u2014",
+                },
+                {
+                  title: "Count",
+                  dataIndex: "count",
+                  key: "count",
+                  align: "right",
+                  render: (count: number) => "\u00d7" + count,
+                },
+              ]}
+            />
           ),
         }))}
       />
