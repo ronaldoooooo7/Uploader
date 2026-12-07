@@ -71,7 +71,6 @@ export interface UploadMeta {
 
 export interface StartUploadInput extends FileIdentity, UploadMeta {
   content_type: string;
-  sha256: string;
 }
 
 export interface Stats {

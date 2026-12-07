@@ -4,6 +4,21 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-06 — Replace SHA-256 Hashing with Filename + Size Duplicate Check (D69)
+
+### Changed
+- Removed client-side SHA-256 file hashing (`file-sha256.ts`, `file-sha256.worker.ts`, `hash-file-stream.ts`, `file-sha256.test.ts`, and `@noble/hashes`) and `dublicate_hash_checker` config toggle.
+- Updated `start_upload` (`backend/uploads/services.py`), `StartUploadSerializer` (`backend/uploads/serializers.py`), `DuplicateUpload` (`backend/uploads/errors.py`), and `ClientConfigSerializer` (`backend/uploads/openapi.py`) to check duplicates by `(original_filename, size_bytes)` against non-expired uploads (`HTTP 409 duplicate_upload`) without requiring `sha256`.
+- Removed `UploadedFile.sha256` and `upload_unique_live_sha256` via migration `uploads/migrations/0005_remove_uploadedfile_upload_unique_live_sha256_and_more.py`.
+- Updated `UploadFileModal`, `startUpload`, `types/api.ts`, `PROJECT.md` (`F-UP-11`, `D69`), and backend/frontend test suites.
+
+### Tests
+- Backend: `pytest tests/unit -q` — **305 passed**.
+- Frontend: `npm run check` (`tsc --noEmit`, `eslint .`, `prettier --check .`, `vitest run`) — **20 test files, 97 tests passed**; `npm run build` passed.
+
+### Next
+- Owner to verify at `http://127.0.0.1:8081/` and approve commit/merge/push to `develop`.
+
 ## 2026-12-01 — Engine Target List page API contract proposal
 
 - Wrote `agent_docs/engine-target-page-api-proposal.md` for the Engine team: additive

@@ -1,5 +1,5 @@
 import os
-from hashlib import sha256
+from itertools import count
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -58,13 +58,15 @@ def upload_settings(settings):
     return apply
 
 
+_payload_seq = count()
+
+
 def start_payload(**overrides):
     payload = {
         "filename": "data.bin",
-        "size": 40 * MIB,
+        "size": 40 * MIB + next(_payload_seq),
         "last_modified": 1_700_000_000_000,
         "priority": 5,
-        "sha256": sha256(os.urandom(32)).hexdigest(),
         "tags": ["a", "b"],
     }
     payload.update(overrides)

@@ -116,7 +116,9 @@ def client_config():
 
 
 # ---------------------------------------------------------------- upload flow
-def start_upload(user, *, filename, size, last_modified, priority, sha256, tags=(), display_name="", content_type=""):
+def start_upload(
+    user, *, filename, size, last_modified, priority, tags=(), display_name="", content_type=""
+):
     check_allowed_extension(filename)
     part_size, total_parts = plan_parts(size)
     now = timezone.now()
@@ -125,7 +127,11 @@ def start_upload(user, *, filename, size, last_modified, priority, sha256, tags=
     content_type = content_type or "application/octet-stream"
     with transaction.atomic():
         _lock_slots()
-        if UploadedFile.objects.filter(sha256=sha256).exclude(state=UploadState.EXPIRED).exists():
+        if (
+            UploadedFile.objects.exclude(state=UploadState.EXPIRED)
+            .filter(original_filename=filename, size_bytes=size)
+            .exists()
+        ):
             raise errors.DuplicateUpload()
         _ensure_free_slot(now)
         check_free_space(size)
@@ -138,7 +144,6 @@ def start_upload(user, *, filename, size, last_modified, priority, sha256, tags=
                 original_filename=filename,
                 content_type=content_type,
                 size_bytes=size,
-                sha256=sha256,
                 client_last_modified=last_modified,
                 tags=list(tags),
                 priority=priority,

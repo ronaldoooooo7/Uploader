@@ -1,12 +1,11 @@
 import { InboxOutlined } from "@ant-design/icons";
 import { Alert, Button, Form, Input, InputNumber, Modal, Select, Typography, Upload } from "antd";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { describeError } from "@/lib/api-error";
 import { formatBytes, SEP } from "@/utils/format";
 
 import { useUploadConfig } from "../api/get-upload-config";
-import { fileSha256 } from "../utils/file-sha256";
 import { startUpload } from "../utils/upload-runner";
 
 interface UploadFormValues {
@@ -25,14 +24,11 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
   const [form] = Form.useForm<UploadFormValues>();
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
-  const [phase, setPhase] = useState<"hashing" | "starting" | null>(null);
-  const hashJob = useRef<AbortController | null>(null);
+  const [starting, setStarting] = useState(false);
   const config = useUploadConfig(open);
   const configReady = config.isSuccess && !config.isFetching;
   const extensions = config.data?.allowed_extensions;
   const accept = extensions?.map((ext) => `.${ext}`).join(",");
-
-  useEffect(() => () => hashJob.current?.abort(), []);
 
   const close = () => {
     form.resetFields();
@@ -42,13 +38,12 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
   };
 
   const cancel = () => {
-    if (phase === "starting") return;
-    hashJob.current?.abort();
+    if (starting) return;
     close();
   };
 
   const submit = async () => {
-    if (!configReady || hashJob.current) return;
+    if (!configReady || starting) return;
     let values: UploadFormValues;
     try {
       values = await form.validateFields();
@@ -59,31 +54,20 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
       setError("Choose a file to upload.");
       return;
     }
-    if (hashJob.current) return;
-    const job = new AbortController();
-    hashJob.current = job;
-    setPhase("hashing");
+    setStarting(true);
     setError("");
     try {
-      const sha256 = await fileSha256(file, job.signal);
-      job.signal.throwIfAborted();
-      setPhase("starting");
-      await startUpload(
-        file,
-        {
-          display_name: values.display_name?.trim() ?? "",
-          tags: values.tags ?? [],
-          priority: values.priority,
-        },
-        sha256,
-      );
+      await startUpload(file, {
+        display_name: values.display_name?.trim() ?? "",
+        tags: values.tags ?? [],
+        priority: values.priority,
+      });
       onStarted();
       close();
     } catch (startError) {
-      if (!job.signal.aborted) setError(describeError(startError));
+      setError(describeError(startError));
     } finally {
-      hashJob.current = null;
-      setPhase(null);
+      setStarting(false);
     }
   };
 
@@ -92,20 +76,20 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
       title="Upload a file"
       open={open}
       onCancel={cancel}
-      closable={phase !== "starting"}
+      closable={!starting}
       destroyOnHidden
       footer={[
-        <Button key="cancel" disabled={phase === "starting"} onClick={cancel}>
+        <Button key="cancel" disabled={starting} onClick={cancel}>
           Cancel
         </Button>,
         <Button
           key="start"
           type="primary"
           disabled={!configReady}
-          loading={phase !== null}
+          loading={starting}
           onClick={() => void submit()}
         >
-          {phase === "hashing" ? "Checking for duplicates..." : "Start upload"}
+          Start upload
         </Button>,
       ]}
     >
@@ -121,7 +105,7 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
       )}
       <Upload.Dragger
         accept={accept}
-        disabled={!configReady || phase !== null}
+        disabled={!configReady || starting}
         multiple={false}
         showUploadList={false}
         beforeUpload={(picked) => {

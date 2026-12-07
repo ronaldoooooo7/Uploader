@@ -32,7 +32,6 @@ class UploadedFile(models.Model):
     original_filename = models.CharField(max_length=255)
     content_type = models.CharField(max_length=255, default="application/octet-stream")
     size_bytes = models.BigIntegerField()
-    sha256 = models.CharField(max_length=64, null=True, editable=False)
     client_last_modified = models.BigIntegerField(help_text="Browser File.lastModified (ms); used to match resumes.")
     tags = ArrayField(models.CharField(max_length=100), default=list, blank=True)
     priority = models.PositiveSmallIntegerField(
@@ -81,11 +80,6 @@ class UploadedFile(models.Model):
             models.Index(fields=["-created_at"], name="upload_created_idx"),
         ]
         constraints = [
-            models.UniqueConstraint(
-                fields=["sha256"],
-                condition=Q(sha256__isnull=False) & ~Q(state=UploadState.EXPIRED),
-                name="upload_unique_live_sha256",
-            ),
             models.CheckConstraint(
                 condition=Q(priority__gte=PRIORITY_MIN) & Q(priority__lte=PRIORITY_MAX),
                 name="upload_priority_range",
