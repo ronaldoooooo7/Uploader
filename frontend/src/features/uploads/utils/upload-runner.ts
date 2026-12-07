@@ -57,11 +57,11 @@ function run(file: File, upload: Upload, done: StoredPart[], config: ClientConfi
 }
 
 /** Start a new upload. Resolves once the server accepted it (slot + space); rejects with an ApiError. */
-export async function startUpload(file: File, meta: UploadMeta, sha256: string): Promise<Upload> {
+export async function startUpload(file: File, meta: UploadMeta, sha256?: string): Promise<Upload> {
   const { upload, client_config } = await startRequest({
     ...identityOf(file),
     content_type: file.type,
-    sha256,
+    ...(sha256 ? { sha256 } : {}),
     ...meta,
   });
   run(file, upload, [], client_config);

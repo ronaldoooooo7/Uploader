@@ -112,20 +112,29 @@ def client_config():
         "part_url_expiry_seconds": _cfg("PART_URL_EXPIRY_MINUTES") * 60,
         "max_part_urls_per_request": _cfg("MAX_PART_URLS_PER_REQUEST"),
         "allowed_extensions": allowed_extensions(),
+        "duplicate_hash_checker": bool(_cfg("DUPLICATE_HASH_CHECKER")),
     }
 
 
 # ---------------------------------------------------------------- upload flow
-def start_upload(user, *, filename, size, last_modified, priority, sha256, tags=(), display_name="", content_type=""):
+def start_upload(
+    user, *, filename, size, last_modified, priority, sha256=None, tags=(), display_name="", content_type=""
+):
     check_allowed_extension(filename)
     part_size, total_parts = plan_parts(size)
     now = timezone.now()
     file_id = uuid.uuid4()
     object_key = build_object_key(file_id, filename, now)
     content_type = content_type or "application/octet-stream"
+    duplicate_check = bool(_cfg("DUPLICATE_HASH_CHECKER"))
+    stored_sha256 = sha256 if duplicate_check else None
     with transaction.atomic():
         _lock_slots()
-        if UploadedFile.objects.filter(sha256=sha256).exclude(state=UploadState.EXPIRED).exists():
+        if (
+            duplicate_check
+            and stored_sha256
+            and UploadedFile.objects.filter(sha256=stored_sha256).exclude(state=UploadState.EXPIRED).exists()
+        ):
             raise errors.DuplicateUpload()
         _ensure_free_slot(now)
         check_free_space(size)
@@ -138,7 +147,7 @@ def start_upload(user, *, filename, size, last_modified, priority, sha256, tags=
                 original_filename=filename,
                 content_type=content_type,
                 size_bytes=size,
-                sha256=sha256,
+                sha256=stored_sha256,
                 client_last_modified=last_modified,
                 tags=list(tags),
                 priority=priority,

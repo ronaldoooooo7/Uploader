@@ -37,7 +37,13 @@ class FileIdentitySerializer(serializers.Serializer):
 
 class StartUploadSerializer(FileIdentitySerializer):
     sha256 = serializers.RegexField(
-        r"\A[0-9a-fA-F]{64}\Z", trim_whitespace=False, help_text="SHA-256 of the entire file as 64 hex characters."
+        r"\A[0-9a-fA-F]{64}\Z",
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        default=None,
+        trim_whitespace=False,
+        help_text="SHA-256 of the entire file as 64 hex characters.",
     )
     content_type = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
     display_name = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
@@ -45,7 +51,12 @@ class StartUploadSerializer(FileIdentitySerializer):
     priority = serializers.IntegerField(min_value=PRIORITY_MIN, max_value=PRIORITY_MAX)
 
     def validate_sha256(self, value):
-        return value.lower()
+        return value.lower() if value else None
+
+    def validate(self, attrs):
+        if settings.UPLOADS.get("DUPLICATE_HASH_CHECKER", True) and not attrs.get("sha256"):
+            raise serializers.ValidationError({"sha256": ["This field is required."]})
+        return attrs
 
 
 class UpdateUploadSerializer(serializers.Serializer):

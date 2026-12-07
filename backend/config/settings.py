@@ -193,6 +193,7 @@ UPLOADS = {
     "MAX_PART_URLS_PER_REQUEST": 100,
     "STORAGE_CHECK_ENABLED": env_bool("STORAGE_CHECK_ENABLED", True),
     "STORAGE_SAFETY_MARGIN_PERCENT": env_float("STORAGE_SAFETY_MARGIN_PERCENT", 5),
+    "DUPLICATE_HASH_CHECKER": env_bool("dublicate_hash_checker", True),
 }
 
 # ------------------------------------------------------------------ Engine catalog

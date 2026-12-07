@@ -12,6 +12,9 @@ class ClientConfigSerializer(serializers.Serializer):
     allowed_extensions = serializers.SerializerMethodField(
         help_text="Accepted extensions (no dot, lowercase); null = any file is accepted."
     )
+    duplicate_hash_checker = serializers.BooleanField(
+        help_text="Whether the client computes SHA-256 and the server rejects duplicates."
+    )
 
     def get_allowed_extensions(self, obj) -> list[str] | None:
         return obj.get("allowed_extensions")

@@ -7,13 +7,15 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 ## 2026-12-06 — Huge File Duplicate-Check Hashing
 
 ### Changed
+- Added `dublicate_hash_checker` setting in `.env` / `.env.example`, `backend/config/settings.py` (`UPLOADS["DUPLICATE_HASH_CHECKER"]`), `backend/uploads/services.py` (`client_config` and `start_upload`), `backend/uploads/serializers.py`, and `backend/uploads/openapi.py` to toggle client-side SHA-256 hashing and server-side duplicate rejection.
+- Updated `UploadFileModal` (`frontend/src/features/uploads/components/upload-file-modal.tsx`), `startUpload` (`frontend/src/features/uploads/utils/upload-runner.ts`), and `frontend/src/types/api.ts` to skip SHA-256 hashing when `duplicate_hash_checker` is `false`.
 - Switched client-side SHA-256 hashing (`hash-file-stream.ts` + `file-sha256.worker.ts`) to sequential `file.stream()` reading with automatic fallbacks to chunked `FileReaderSync` / `FileReader.readAsArrayBuffer` and `slice().arrayBuffer()` (handles Firefox `TypeError: Error in input stream`).
 - Added ES worker output format (`worker: { format: "es" }` in `frontend/vite.config.ts`) to match `{ type: "module" }`.
 - Added main-thread chunked fallback when the Web Worker fails to initialize or run, and preserved underlying file-read error details in `fileSha256` (`frontend/src/features/uploads/utils/file-sha256.ts`).
 
 ### Tests
-- `npm run check` (`tsc --noEmit`, `eslint .`, `prettier --check .`, `vitest run`): 21 test files, 103 tests passed (including 6 tests in `file-sha256.test.ts`).
-- `npm run build` passed.
+- Backend: `pytest tests/unit/test_start_upload.py tests/unit/test_upload_flow.py -q` — **70 passed**.
+- Frontend: `npm run check` (`tsc --noEmit`, `eslint .`, `prettier --check .`, `vitest run`) — **21 test files, 104 tests passed**; `npm run build` passed.
 - Headless Firefox (`firefox.exe`) hashed `C:\Users\johnsnow\Desktop\huge-file.txt` (57,785,847 bytes) via the built worker to `c2ea1d029e8ca662d8eaa26b01316027b3de26c74a4a95345f290200b87410d6`.
 - End-to-end browser upload of a 48 MiB slice (`test-48mb.txt`, within the browser tool's 50 MiB limit) completed across 3 parts to MinIO (`http://127.0.0.1:9000`) and reached `Uploaded` on `http://127.0.0.1:8081/`.
 

@@ -69,10 +69,25 @@ def test_start_requires_login(api):
 
 def test_upload_config_matches_server_extensions(api, auth_api, upload_settings):
     assert api.get("/api/uploads/config/").status_code == 401
-    upload_settings(ALLOWED_EXTENSIONS=[".CSV", "txt"])
-    assert auth_api.get("/api/uploads/config/").json()["allowed_extensions"] == ["csv", "txt"]
-    upload_settings(ALLOWED_EXTENSIONS=[])
-    assert auth_api.get("/api/uploads/config/").json()["allowed_extensions"] is None
+    upload_settings(ALLOWED_EXTENSIONS=[".CSV", "txt"], DUPLICATE_HASH_CHECKER=False)
+    config = auth_api.get("/api/uploads/config/").json()
+    assert config["allowed_extensions"] == ["csv", "txt"]
+    assert config["duplicate_hash_checker"] is False
+    upload_settings(ALLOWED_EXTENSIONS=[], DUPLICATE_HASH_CHECKER=True)
+    config = auth_api.get("/api/uploads/config/").json()
+    assert config["allowed_extensions"] is None
+    assert config["duplicate_hash_checker"] is True
+
+
+def test_duplicate_hash_checker_disabled_skips_sha256_requirement(auth_api, other_user, upload_settings):
+    upload_settings(DUPLICATE_HASH_CHECKER=False)
+    first = start(auth_api, sha256=None)
+    assert first.status_code == 201
+    second = start(client_for(other_user), sha256="a" * 64)
+    assert second.status_code == 201
+    third = start(client_for(other_user), sha256="a" * 64)
+    assert third.status_code == 201
+    assert UploadedFile.objects.filter(sha256__isnull=True).count() == 3
 
 
 @pytest.mark.parametrize("state", [UploadState.UPLOADING, UploadState.PAUSED, UploadState.READ_DONE])

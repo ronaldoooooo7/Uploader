@@ -39,6 +39,8 @@ export interface ClientConfig {
   max_part_urls_per_request: number;
   /** Accepted extensions without the dot (lowercase); null/absent = any file type is allowed. */
   allowed_extensions?: string[] | null;
+  /** Whether the browser hashes the file and the server rejects duplicates (defaults to true). */
+  duplicate_hash_checker?: boolean;
 }
 
 export interface Page<T> {
@@ -71,7 +73,7 @@ export interface UploadMeta {
 
 export interface StartUploadInput extends FileIdentity, UploadMeta {
   content_type: string;
-  sha256: string;
+  sha256?: string;
 }
 
 export interface Stats {

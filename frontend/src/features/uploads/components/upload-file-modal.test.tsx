@@ -98,4 +98,19 @@ describe("UploadFileModal", () => {
     expect(screen.getByText("data.csv")).toBeVisible();
     expect(onStarted).not.toHaveBeenCalled();
   });
+
+  it("skips client hashing when duplicate_hash_checker is disabled", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      data: { allowed_extensions: null, duplicate_hash_checker: false },
+    });
+    startUpload.mockResolvedValueOnce({});
+    const onStarted = vi.fn();
+    renderWithProviders(<UploadFileModal open onClose={vi.fn()} onStarted={onStarted} />);
+    await pickFile("huge.txt");
+    await userEvent.click(screen.getByRole("button", { name: /start upload/i }));
+    await waitFor(() => expect(onStarted).toHaveBeenCalled());
+    expect(fileSha256).not.toHaveBeenCalled();
+    const [, , hash] = startUpload.mock.calls.at(-1)!;
+    expect(hash).toBeUndefined();
+  });
 });

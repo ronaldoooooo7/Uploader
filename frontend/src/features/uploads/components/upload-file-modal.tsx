@@ -30,6 +30,7 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
   const config = useUploadConfig(open);
   const configReady = config.isSuccess && !config.isFetching;
   const extensions = config.data?.allowed_extensions;
+  const duplicateHashChecker = config.data?.duplicate_hash_checker ?? true;
   const accept = extensions?.map((ext) => `.${ext}`).join(",");
 
   useEffect(() => () => hashJob.current?.abort(), []);
@@ -62,11 +63,14 @@ export function UploadFileModal({ open, onClose, onStarted }: UploadFileModalPro
     if (hashJob.current) return;
     const job = new AbortController();
     hashJob.current = job;
-    setPhase("hashing");
     setError("");
     try {
-      const sha256 = await fileSha256(file, job.signal);
-      job.signal.throwIfAborted();
+      let sha256: string | undefined;
+      if (duplicateHashChecker) {
+        setPhase("hashing");
+        sha256 = await fileSha256(file, job.signal);
+        job.signal.throwIfAborted();
+      }
       setPhase("starting");
       await startUpload(
         file,
