@@ -4,7 +4,6 @@ ensure_admin + ensure_bucket), the way the UI will use it."""
 import json
 import os
 import re
-from hashlib import sha256
 from uuid import uuid4
 
 import pytest
@@ -74,7 +73,7 @@ def test_upload_through_the_running_stack(http, token):
     content = os.urandom(6 * MIB)
     payload = {
         "filename": "e2e.bin", "size": len(content), "last_modified": 1,
-        "priority": 10, "tags": ["e2e"], "sha256": sha256(content).hexdigest(),
+        "priority": 10, "tags": ["e2e"],
     }
     status, started = call(http, "POST", "/api/uploads/", token, payload)
     assert status == 201, started
@@ -87,7 +86,7 @@ def test_upload_through_the_running_stack(http, token):
     status, done = call(http, "POST", f"/api/uploads/{upload['id']}/complete/", token)
     assert status == 200, done
     assert done["upload"]["state"] == "queued"
-    status, duplicate = call(http, "POST", "/api/uploads/", token, {**payload, "filename": "renamed.bin"})
+    status, duplicate = call(http, "POST", "/api/uploads/", token, payload)
     assert status == 409 and duplicate["code"] == "duplicate_upload"
     status, history = call(http, "GET", "/api/uploads/?state=queued", token)
     assert status == 200 and any(r["id"] == upload["id"] for r in history["results"])
@@ -194,7 +193,7 @@ def test_reader_flow_through_the_running_stack(http, token):
         http, "POST", "/api/uploads/", token,
         {
             "filename": "reader-e2e.bin", "size": len(content), "last_modified": 2,
-            "priority": 10, "tags": [], "sha256": sha256(content).hexdigest(),
+            "priority": 10, "tags": [],
         },
     )
     assert status == 201, started
@@ -248,7 +247,6 @@ def test_deactivation_revokes_presigned_part_and_preserves_completed_upload(http
         content = os.urandom(MIB)
         status, started = call(http, "POST", "/api/uploads/", access, {
             "filename": filename, "size": len(content), "last_modified": 1, "priority": 1,
-            "sha256": sha256(content).hexdigest(),
         })
         assert status == 201, started
         upload_id = started["upload"]["id"]

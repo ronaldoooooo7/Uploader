@@ -48,9 +48,6 @@ def test_display_name_is_kept_when_given(auth_api):
         ({"tags": "not-a-list"}, "tags"),
         ({"tags": ["x" * 101]}, "tags"),
         ({"last_modified": None}, "last_modified"),
-        ({"sha256": None}, "sha256"),
-        ({"sha256": "g" * 64}, "sha256"),
-        ({"sha256": "a" * 64 + "\n"}, "sha256"),
     ],
 )
 def test_start_validation(auth_api, overrides, field):
@@ -69,56 +66,33 @@ def test_start_requires_login(api):
 
 def test_upload_config_matches_server_extensions(api, auth_api, upload_settings):
     assert api.get("/api/uploads/config/").status_code == 401
-    upload_settings(ALLOWED_EXTENSIONS=[".CSV", "txt"], DUPLICATE_HASH_CHECKER=False)
-    config = auth_api.get("/api/uploads/config/").json()
-    assert config["allowed_extensions"] == ["csv", "txt"]
-    assert config["duplicate_hash_checker"] is False
-    upload_settings(ALLOWED_EXTENSIONS=[], DUPLICATE_HASH_CHECKER=True)
-    config = auth_api.get("/api/uploads/config/").json()
-    assert config["allowed_extensions"] is None
-    assert config["duplicate_hash_checker"] is True
-
-
-def test_duplicate_hash_checker_disabled_checks_filename_and_size(auth_api, other_user, upload_settings):
-    upload_settings(DUPLICATE_HASH_CHECKER=False)
-    first = start(auth_api, filename="huge.txt", size=100, sha256=None)
-    assert first.status_code == 201
-    # Same name and size (even from another user or even if sha256 was sent) is rejected as duplicate.
-    dup = start(client_for(other_user), filename="huge.txt", size=100, sha256="a" * 64)
-    assert dup.status_code == 409
-    assert dup.json()["code"] == "duplicate_upload"
-    # Different size or different name is allowed.
-    assert start(client_for(other_user), filename="huge.txt", size=101, sha256=None).status_code == 201
-    assert start(client_for(other_user), filename="other.txt", size=100, sha256=None).status_code == 201
-    # Expired upload with same name and size does not block a fresh upload.
-    UploadedFile.objects.filter(pk=first.json()["upload"]["id"]).update(state=UploadState.EXPIRED)
-    assert start(auth_api, filename="huge.txt", size=100, sha256=None).status_code == 201
-    assert UploadedFile.objects.filter(sha256__isnull=True).count() == 4
+    upload_settings(ALLOWED_EXTENSIONS=[".CSV", "txt"])
+    assert auth_api.get("/api/uploads/config/").json()["allowed_extensions"] == ["csv", "txt"]
+    upload_settings(ALLOWED_EXTENSIONS=[])
+    assert auth_api.get("/api/uploads/config/").json()["allowed_extensions"] is None
 
 
 @pytest.mark.parametrize("state", [UploadState.UPLOADING, UploadState.PAUSED, UploadState.READ_DONE])
 def test_duplicates_are_rejected_before_multipart(auth_api, other_user, storage, state):
-    digest = "a" * 64
-    accepted = start(auth_api, sha256=digest.upper())
+    accepted = start(auth_api, filename="huge.txt", size=50 * MIB)
     assert accepted.status_code == 201
     row = UploadedFile.objects.get(pk=accepted.json()["upload"]["id"])
-    assert row.sha256 == digest
     UploadedFile.objects.filter(pk=row.pk).update(state=state)
     storage.fail.add("create_multipart")
 
-    duplicate = start(client_for(other_user), filename="renamed.bin", sha256=digest)
+    duplicate = start(client_for(other_user), filename="huge.txt", size=50 * MIB)
     assert duplicate.status_code == 409
     assert duplicate.json()["code"] == "duplicate_upload"
     assert len(storage.uploads) == UploadedFile.objects.count() == 1
 
 
-def test_same_name_and_expired_digest_can_be_uploaded(auth_api):
-    digest = "b" * 64
-    first = start(auth_api, sha256=digest)
+def test_same_name_different_size_and_expired_upload_can_be_uploaded(auth_api):
+    first = start(auth_api, filename="report.csv", size=100)
     assert first.status_code == 201
-    assert start(auth_api, sha256="c" * 64).status_code == 201
+    assert start(auth_api, filename="report.csv", size=101).status_code == 201
+    assert start(auth_api, filename="other.csv", size=100).status_code == 201
     UploadedFile.objects.filter(pk=first.json()["upload"]["id"]).update(state=UploadState.EXPIRED)
-    assert start(auth_api, sha256=digest).status_code == 201
+    assert start(auth_api, filename="report.csv", size=100).status_code == 201
 
 
 def test_fourth_simultaneous_upload_is_refused(auth_api):
@@ -167,18 +141,18 @@ def test_not_enough_space_is_refused(auth_api, storage):
 
 def test_space_of_unfinished_uploads_is_reserved(auth_api, storage):
     storage.capacity_value = Capacity(total_bytes=1000 * GIB, free_bytes=100 * GIB)
-    first = start(auth_api, size=40 * GIB).json()["upload"]["id"]
-    assert start(auth_api, size=40 * GIB).status_code == 507  # 50 - 40 reserved = 10 GiB left
+    first = start(auth_api, filename="first.bin", size=40 * GIB).json()["upload"]["id"]
+    assert start(auth_api, filename="second.bin", size=40 * GIB).status_code == 507  # 50 - 40 reserved = 10 GiB left
     # bytes already uploaded are no longer "to come"; paused uploads still reserve the rest
     UploadedFile.objects.filter(pk=first).update(state=UploadState.PAUSED, uploaded_bytes=35 * GIB)
-    assert start(auth_api, size=40 * GIB).status_code == 201
+    assert start(auth_api, filename="second.bin", size=40 * GIB).status_code == 201
 
 
 def test_finished_uploads_do_not_reserve_space(auth_api, storage):
     storage.capacity_value = Capacity(total_bytes=1000 * GIB, free_bytes=100 * GIB)
-    first = start(auth_api, size=40 * GIB).json()["upload"]["id"]
+    first = start(auth_api, filename="first.bin", size=40 * GIB).json()["upload"]["id"]
     UploadedFile.objects.filter(pk=first).update(state=UploadState.EXPIRED)
-    assert start(auth_api, size=45 * GIB).status_code == 201
+    assert start(auth_api, filename="second.bin", size=45 * GIB).status_code == 201
 
 
 def test_space_check_can_be_disabled(auth_api, storage, upload_settings):

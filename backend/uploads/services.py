@@ -112,13 +112,12 @@ def client_config():
         "part_url_expiry_seconds": _cfg("PART_URL_EXPIRY_MINUTES") * 60,
         "max_part_urls_per_request": _cfg("MAX_PART_URLS_PER_REQUEST"),
         "allowed_extensions": allowed_extensions(),
-        "duplicate_hash_checker": bool(_cfg("DUPLICATE_HASH_CHECKER")),
     }
 
 
 # ---------------------------------------------------------------- upload flow
 def start_upload(
-    user, *, filename, size, last_modified, priority, sha256=None, tags=(), display_name="", content_type=""
+    user, *, filename, size, last_modified, priority, tags=(), display_name="", content_type=""
 ):
     check_allowed_extension(filename)
     part_size, total_parts = plan_parts(size)
@@ -126,16 +125,14 @@ def start_upload(
     file_id = uuid.uuid4()
     object_key = build_object_key(file_id, filename, now)
     content_type = content_type or "application/octet-stream"
-    duplicate_check = bool(_cfg("DUPLICATE_HASH_CHECKER"))
-    stored_sha256 = sha256 if duplicate_check else None
     with transaction.atomic():
         _lock_slots()
-        live_uploads = UploadedFile.objects.exclude(state=UploadState.EXPIRED)
-        if duplicate_check:
-            if stored_sha256 and live_uploads.filter(sha256=stored_sha256).exists():
-                raise errors.DuplicateUpload()
-        elif live_uploads.filter(original_filename=filename, size_bytes=size).exists():
-            raise errors.DuplicateUpload("A file with the same name and size has already been submitted.")
+        if (
+            UploadedFile.objects.exclude(state=UploadState.EXPIRED)
+            .filter(original_filename=filename, size_bytes=size)
+            .exists()
+        ):
+            raise errors.DuplicateUpload()
         _ensure_free_slot(now)
         check_free_space(size)
         storage = get_storage()
@@ -147,7 +144,6 @@ def start_upload(
                 original_filename=filename,
                 content_type=content_type,
                 size_bytes=size,
-                sha256=stored_sha256,
                 client_last_modified=last_modified,
                 tags=list(tags),
                 priority=priority,

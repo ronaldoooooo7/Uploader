@@ -38,7 +38,7 @@ class FileTypeNotAllowed(ApiError):
 class DuplicateUpload(ApiError):
     status_code = status.HTTP_409_CONFLICT
     default_code = "duplicate_upload"
-    default_detail = "A file with the same contents has already been submitted."
+    default_detail = "A file with the same name and size has already been submitted."
 
 
 class InvalidPartNumbers(ApiError):

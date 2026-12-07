@@ -10,9 +10,6 @@ import { UploadFileModal } from "./upload-file-modal";
 
 const startUpload = vi.fn();
 vi.mock("../utils/upload-runner", () => ({ startUpload: (...args: unknown[]) => startUpload(...args) }));
-const fileSha256 = vi.hoisted(() => vi.fn());
-vi.mock("../utils/file-sha256", () => ({ fileSha256 }));
-const digest = "a".repeat(64);
 
 async function pickFile(name = "data.csv") {
   const input = await waitFor(() => {
@@ -27,7 +24,6 @@ async function pickFile(name = "data.csv") {
 describe("UploadFileModal", () => {
   beforeEach(() => {
     startUpload.mockReset();
-    fileSha256.mockReset().mockResolvedValue(digest);
     vi.spyOn(api, "get").mockResolvedValue({ data: { allowed_extensions: null } });
   });
   afterEach(() => vi.restoreAllMocks());
@@ -66,10 +62,9 @@ describe("UploadFileModal", () => {
     await userEvent.type(screen.getByRole("spinbutton"), "10");
     await userEvent.click(screen.getByRole("button", { name: /start upload/i }));
     await vi.waitFor(() => expect(onStarted).toHaveBeenCalled());
-    const [file, meta, hash] = startUpload.mock.calls.at(-1)!;
+    const [file, meta] = startUpload.mock.calls.at(-1)!;
     expect((file as File).name).toBe("report.csv");
     expect(meta).toEqual({ display_name: "Monthly report", tags: [], priority: 10 });
-    expect(hash).toBe(digest);
   });
 
   it("uses the server's extension list and refuses a file picked outside the OS filter", async () => {
@@ -80,7 +75,6 @@ describe("UploadFileModal", () => {
     expect(api.get).toHaveBeenCalledWith("/uploads/config/");
     expect(input).toHaveAttribute("accept", ".csv,.txt");
     expect(await screen.findByRole("alert")).toHaveTextContent("This file type is not allowed");
-    expect(fileSha256).not.toHaveBeenCalled();
     await pickFile("report.CSV");
     await userEvent.click(screen.getByRole("button", { name: /start upload/i }));
     await waitFor(() => expect(startUpload).toHaveBeenCalledTimes(1));
@@ -97,20 +91,5 @@ describe("UploadFileModal", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Same contents already submitted.");
     expect(screen.getByText("data.csv")).toBeVisible();
     expect(onStarted).not.toHaveBeenCalled();
-  });
-
-  it("skips client hashing when duplicate_hash_checker is disabled", async () => {
-    vi.mocked(api.get).mockResolvedValue({
-      data: { allowed_extensions: null, duplicate_hash_checker: false },
-    });
-    startUpload.mockResolvedValueOnce({});
-    const onStarted = vi.fn();
-    renderWithProviders(<UploadFileModal open onClose={vi.fn()} onStarted={onStarted} />);
-    await pickFile("huge.txt");
-    await userEvent.click(screen.getByRole("button", { name: /start upload/i }));
-    await waitFor(() => expect(onStarted).toHaveBeenCalled());
-    expect(fileSha256).not.toHaveBeenCalled();
-    const [, , hash] = startUpload.mock.calls.at(-1)!;
-    expect(hash).toBeUndefined();
   });
 });

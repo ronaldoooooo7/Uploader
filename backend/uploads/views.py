@@ -172,17 +172,14 @@ class UploadListCreateView(UploadMutationMixin, generics.ListAPIView):
     @extend_schema(
         tags=TAG,
         summary="Start an upload",
-        description="Checks the file's SHA-256, the simultaneous-upload limit and free space in MinIO, then creates a "
-        "multipart upload. Next: `parts/` for presigned URLs, PUT the bytes to MinIO, `complete/`.",
+        description="Checks for duplicate (filename, size), the simultaneous-upload limit and free space in MinIO, then "
+        "creates a multipart upload. Next: `parts/` for presigned URLs, PUT the bytes to MinIO, `complete/`.",
         request=StartUploadSerializer,
         responses={
             201: StartUploadResponseSerializer,
             400: VALIDATION,
             401: UNAUTHORIZED,
-            409: error(
-                "`duplicate_upload`: matches a retained file or unfinished upload by SHA-256 (or filename and size "
-                "when `dublicate_hash_checker` is disabled)."
-            ),
+            409: error("`duplicate_upload`: matches a retained file or unfinished upload by filename and size."),
             415: error("`file_type_not_allowed`: the file extension is not in UPLOAD_ALLOWED_EXTENSIONS."),
             429: error("`upload_slots_full`: the simultaneous-upload limit is reached."),
             503: error("`storage_unavailable`: MinIO is not reachable."),

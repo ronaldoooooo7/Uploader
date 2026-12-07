@@ -4,23 +4,20 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
-## 2026-12-06 — Huge File Duplicate-Check Hashing
+## 2026-12-06 — Replace SHA-256 Hashing with Filename + Size Duplicate Check (D69)
 
 ### Changed
-- Added `dublicate_hash_checker` setting in `.env` / `.env.example`, `backend/config/settings.py` (`UPLOADS["DUPLICATE_HASH_CHECKER"]`), `backend/uploads/services.py` (`client_config` and `start_upload`), `backend/uploads/serializers.py`, and `backend/uploads/openapi.py` to toggle client-side SHA-256 hashing and server-side SHA-256 duplicate rejection; when disabled (`false`), the server checks duplicates by `original_filename` + `size_bytes` (excluding expired uploads).
-- Updated `UploadFileModal` (`frontend/src/features/uploads/components/upload-file-modal.tsx`), `startUpload` (`frontend/src/features/uploads/utils/upload-runner.ts`), and `frontend/src/types/api.ts` to skip SHA-256 hashing when `duplicate_hash_checker` is `false`.
-- Switched client-side SHA-256 hashing (`hash-file-stream.ts` + `file-sha256.worker.ts`) to sequential `file.stream()` reading with automatic fallbacks to chunked `FileReaderSync` / `FileReader.readAsArrayBuffer` and `slice().arrayBuffer()` (handles Firefox `TypeError: Error in input stream`).
-- Added ES worker output format (`worker: { format: "es" }` in `frontend/vite.config.ts`) to match `{ type: "module" }`.
-- Added main-thread chunked fallback when the Web Worker fails to initialize or run, and preserved underlying file-read error details in `fileSha256` (`frontend/src/features/uploads/utils/file-sha256.ts`).
+- Removed client-side SHA-256 file hashing (`file-sha256.ts`, `file-sha256.worker.ts`, `hash-file-stream.ts`, `file-sha256.test.ts`, and `@noble/hashes`) and `dublicate_hash_checker` config toggle.
+- Updated `start_upload` (`backend/uploads/services.py`), `StartUploadSerializer` (`backend/uploads/serializers.py`), `DuplicateUpload` (`backend/uploads/errors.py`), and `ClientConfigSerializer` (`backend/uploads/openapi.py`) to check duplicates by `(original_filename, size_bytes)` against non-expired uploads (`HTTP 409 duplicate_upload`) without requiring `sha256`.
+- Removed `UploadedFile.sha256` and `upload_unique_live_sha256` via migration `uploads/migrations/0005_remove_uploadedfile_upload_unique_live_sha256_and_more.py`.
+- Updated `UploadFileModal`, `startUpload`, `types/api.ts`, `PROJECT.md` (`F-UP-11`, `D69`), and backend/frontend test suites.
 
 ### Tests
-- Backend: `pytest tests/unit/test_start_upload.py tests/unit/test_upload_flow.py -q` — **70 passed**.
-- Frontend: `npm run check` (`tsc --noEmit`, `eslint .`, `prettier --check .`, `vitest run`) — **21 test files, 104 tests passed**; `npm run build` passed.
-- Headless Firefox (`firefox.exe`) hashed `C:\Users\johnsnow\Desktop\huge-file.txt` (57,785,847 bytes) via the built worker to `c2ea1d029e8ca662d8eaa26b01316027b3de26c74a4a95345f290200b87410d6`.
-- End-to-end browser upload of a 48 MiB slice (`test-48mb.txt`, within the browser tool's 50 MiB limit) completed across 3 parts to MinIO (`http://127.0.0.1:9000`) and reached `Uploaded` on `http://127.0.0.1:8081/`.
+- Backend: `pytest tests/unit -q` — **305 passed**.
+- Frontend: `npm run check` (`tsc --noEmit`, `eslint .`, `prettier --check .`, `vitest run`) — **20 test files, 97 tests passed**; `npm run build` passed.
 
 ### Next
-- Owner to verify uploading `C:\Users\johnsnow\Desktop\huge-file.txt` in Firefox at `http://127.0.0.1:8081/` (after refreshing) and approve merge/push to `develop`.
+- Owner to verify at `http://127.0.0.1:8081/` and approve commit/merge/push to `develop`.
 
 ## 2026-12-01 — Engine Target List and Audit Monitor
 
