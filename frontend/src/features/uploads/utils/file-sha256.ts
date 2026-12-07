@@ -57,14 +57,8 @@ export async function fileSha256(file: File, signal: AbortSignal): Promise<strin
     const result = await hashInWorker(file, signal);
     if (result.ok) return result.digest;
     console.error("File SHA-256 worker error:", result.error);
-    if (result.error.name === "NotReadableError") {
-      throw formatReadError(`${result.error.name}: ${result.error.message}`);
-    }
   } catch (error) {
     if (signal.aborted) throw signal.reason;
-    if (error instanceof Error && error.message.startsWith("Could not read the file")) {
-      throw error;
-    }
     console.warn("SHA-256 worker failed, falling back to main-thread hashing:", error);
   }
 

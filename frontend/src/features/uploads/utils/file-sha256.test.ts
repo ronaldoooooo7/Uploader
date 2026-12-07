@@ -12,7 +12,25 @@ describe("hashFileSha256", () => {
     await expect(hashFileSha256(file)).resolves.toBe(HELLO_SHA256);
   });
 
-  it("falls back to chunked slice.arrayBuffer when stream is unavailable", async () => {
+  it("falls back to FileReader when stream throws", async () => {
+    const data = new TextEncoder().encode("hello world");
+    const fakeFile = {
+      size: data.byteLength,
+      stream: () => ({
+        getReader: () => ({
+          read: async () => {
+            throw new TypeError("Error in input stream");
+          },
+          cancel: async () => {},
+          releaseLock: () => {},
+        }),
+      }),
+      slice: (start?: number, end?: number) => new Blob([data.slice(start ?? 0, end ?? data.byteLength)]),
+    } as unknown as File;
+    await expect(hashFileSha256(fakeFile)).resolves.toBe(HELLO_SHA256);
+  });
+
+  it("falls back to chunked slice.arrayBuffer when stream and FileReader fail", async () => {
     const data = new TextEncoder().encode("hello world");
     const fakeFile = {
       size: data.byteLength,
@@ -65,7 +83,7 @@ describe("fileSha256", () => {
     await expect(fileSha256(file, new AbortController().signal)).resolves.toBe(HELLO_SHA256);
   });
 
-  it("surfaces NotReadableError details without retrying on main thread", async () => {
+  it("surfaces detailed read error when both worker and main-thread hashing fail", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     class UnreadableWorker {
       onmessage: ((event: MessageEvent) => void) | null = null;
@@ -84,8 +102,15 @@ describe("fileSha256", () => {
     }
     vi.stubGlobal("Worker", UnreadableWorker);
 
-    const file = new File(["hello world"], "hello.txt");
-    await expect(fileSha256(file, new AbortController().signal)).rejects.toThrow(
+    const brokenFile = {
+      size: 11,
+      slice: () => ({
+        arrayBuffer: async () => {
+          throw new DOMException("The requested file could not be read.", "NotReadableError");
+        },
+      }),
+    } as unknown as File;
+    await expect(fileSha256(brokenFile, new AbortController().signal)).rejects.toThrow(
       /NotReadableError: The requested file could not be read\./,
     );
   });
