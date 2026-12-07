@@ -17,7 +17,9 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 - `npm run check` — typecheck, ESLint, Prettier, 21 test files / 100 tests passed.
 
 ### Next
-- Owner to review the three modals in the running UI; no commit or merge was made.
+- Committed as `6fb23bf` on `fix/target-list-modal-ui`, merged into `develop` (`0e6f43c`), then
+  `fix/huge-file-sha256-stream` was merged (`8af88c9`) and `develop` pushed to `github` (`613dc63`).
+- Owner to review the three modals in the running UI.
 
 ## 2026-12-07 — Investigation: "Could not read the file to check for duplicates"
 
