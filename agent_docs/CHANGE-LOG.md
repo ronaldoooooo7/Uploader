@@ -7,7 +7,7 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 ## 2026-12-06 — Huge File Duplicate-Check Hashing
 
 ### Changed
-- Added `dublicate_hash_checker` setting in `.env` / `.env.example`, `backend/config/settings.py` (`UPLOADS["DUPLICATE_HASH_CHECKER"]`), `backend/uploads/services.py` (`client_config` and `start_upload`), `backend/uploads/serializers.py`, and `backend/uploads/openapi.py` to toggle client-side SHA-256 hashing and server-side duplicate rejection.
+- Added `dublicate_hash_checker` setting in `.env` / `.env.example`, `backend/config/settings.py` (`UPLOADS["DUPLICATE_HASH_CHECKER"]`), `backend/uploads/services.py` (`client_config` and `start_upload`), `backend/uploads/serializers.py`, and `backend/uploads/openapi.py` to toggle client-side SHA-256 hashing and server-side SHA-256 duplicate rejection; when disabled (`false`), the server checks duplicates by `original_filename` + `size_bytes` (excluding expired uploads).
 - Updated `UploadFileModal` (`frontend/src/features/uploads/components/upload-file-modal.tsx`), `startUpload` (`frontend/src/features/uploads/utils/upload-runner.ts`), and `frontend/src/types/api.ts` to skip SHA-256 hashing when `duplicate_hash_checker` is `false`.
 - Switched client-side SHA-256 hashing (`hash-file-stream.ts` + `file-sha256.worker.ts`) to sequential `file.stream()` reading with automatic fallbacks to chunked `FileReaderSync` / `FileReader.readAsArrayBuffer` and `slice().arrayBuffer()` (handles Firefox `TypeError: Error in input stream`).
 - Added ES worker output format (`worker: { format: "es" }` in `frontend/vite.config.ts`) to match `{ type: "module" }`.

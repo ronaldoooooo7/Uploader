@@ -79,15 +79,21 @@ def test_upload_config_matches_server_extensions(api, auth_api, upload_settings)
     assert config["duplicate_hash_checker"] is True
 
 
-def test_duplicate_hash_checker_disabled_skips_sha256_requirement(auth_api, other_user, upload_settings):
+def test_duplicate_hash_checker_disabled_checks_filename_and_size(auth_api, other_user, upload_settings):
     upload_settings(DUPLICATE_HASH_CHECKER=False)
-    first = start(auth_api, sha256=None)
+    first = start(auth_api, filename="huge.txt", size=100, sha256=None)
     assert first.status_code == 201
-    second = start(client_for(other_user), sha256="a" * 64)
-    assert second.status_code == 201
-    third = start(client_for(other_user), sha256="a" * 64)
-    assert third.status_code == 201
-    assert UploadedFile.objects.filter(sha256__isnull=True).count() == 3
+    # Same name and size (even from another user or even if sha256 was sent) is rejected as duplicate.
+    dup = start(client_for(other_user), filename="huge.txt", size=100, sha256="a" * 64)
+    assert dup.status_code == 409
+    assert dup.json()["code"] == "duplicate_upload"
+    # Different size or different name is allowed.
+    assert start(client_for(other_user), filename="huge.txt", size=101, sha256=None).status_code == 201
+    assert start(client_for(other_user), filename="other.txt", size=100, sha256=None).status_code == 201
+    # Expired upload with same name and size does not block a fresh upload.
+    UploadedFile.objects.filter(pk=first.json()["upload"]["id"]).update(state=UploadState.EXPIRED)
+    assert start(auth_api, filename="huge.txt", size=100, sha256=None).status_code == 201
+    assert UploadedFile.objects.filter(sha256__isnull=True).count() == 4
 
 
 @pytest.mark.parametrize("state", [UploadState.UPLOADING, UploadState.PAUSED, UploadState.READ_DONE])

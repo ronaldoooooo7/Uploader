@@ -130,12 +130,12 @@ def start_upload(
     stored_sha256 = sha256 if duplicate_check else None
     with transaction.atomic():
         _lock_slots()
-        if (
-            duplicate_check
-            and stored_sha256
-            and UploadedFile.objects.filter(sha256=stored_sha256).exclude(state=UploadState.EXPIRED).exists()
-        ):
-            raise errors.DuplicateUpload()
+        live_uploads = UploadedFile.objects.exclude(state=UploadState.EXPIRED)
+        if duplicate_check:
+            if stored_sha256 and live_uploads.filter(sha256=stored_sha256).exists():
+                raise errors.DuplicateUpload()
+        elif live_uploads.filter(original_filename=filename, size_bytes=size).exists():
+            raise errors.DuplicateUpload("A file with the same name and size has already been submitted.")
         _ensure_free_slot(now)
         check_free_space(size)
         storage = get_storage()

@@ -179,7 +179,10 @@ class UploadListCreateView(UploadMutationMixin, generics.ListAPIView):
             201: StartUploadResponseSerializer,
             400: VALIDATION,
             401: UNAUTHORIZED,
-            409: error("`duplicate_upload`: the SHA-256 matches a retained file or an unfinished upload."),
+            409: error(
+                "`duplicate_upload`: matches a retained file or unfinished upload by SHA-256 (or filename and size "
+                "when `dublicate_hash_checker` is disabled)."
+            ),
             415: error("`file_type_not_allowed`: the file extension is not in UPLOAD_ALLOWED_EXTENSIONS."),
             429: error("`upload_slots_full`: the simultaneous-upload limit is reached."),
             503: error("`storage_unavailable`: MinIO is not reachable."),
