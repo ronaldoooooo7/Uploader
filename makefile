@@ -96,7 +96,7 @@ frontend-install: ## Install frontend dependencies
 	cd frontend && npm install
 
 frontend-dev: ## Run Vite dev server locally (http://localhost:8080)
-	cd frontend && npm run dev
+	cd frontend && npm run dev -- --host 0.0.0.0
 
 frontend-build: ## Build frontend locally
 	cd frontend && npm run build
