@@ -7,11 +7,14 @@ def target_page(params, *, size, page=None):
     query = {"page_size": size, "loginPages": params.get("loginPages", "present")}
     for key in (
         "target", "domain", "business", "company", "nationality", "language",
-        "technology", "version", "advanced", "enrichStatus", "subdomain", "login_page",
+        "technology", "version", "advanced", "subdomain", "login_page",
         "last_try_after", "last_try_before", "sensitivity", "suffix",
     ):
         if value := params.get(key):
             query[key] = value
+    # Engine accepts enrichStatus=done|failed. "all" is the UI's "show everything" sentinel.
+    if (enrich := params.get("enrichStatus")) and enrich != "all":
+        query["enrichStatus"] = enrich
     if categories := params.getlist("category"):
         query["category"] = categories
     if search := params.get("search") or params.get("q"):

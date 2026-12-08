@@ -3,7 +3,7 @@ import { Card, Progress, Statistic, Tooltip, Typography } from "antd";
 import type { ReactNode } from "react";
 
 import type { Stats } from "@/types/api";
-import { formatBytes, formatNumber, SEP } from "@/utils/format";
+import { formatBytes, formatCount, formatNumber, SEP } from "@/utils/format";
 
 import { useStats } from "../api/get-stats";
 
@@ -37,7 +37,9 @@ export function SummaryCardsView({ stats, loading }: { stats: Stats | null; load
     <div className="summary-grid" role="region" aria-label="Summary">
       <SummaryCard title="Stored" loading={loading}>
         <Statistic value={formatBytes(stats?.stored.bytes ?? 0)} />
-        <Typography.Text type="secondary">{formatNumber(stats?.stored.files)} files</Typography.Text>
+        <Typography.Text type="secondary" title={formatNumber(stats?.stored.files)}>
+          {formatCount(stats?.stored.files)} files
+        </Typography.Text>
       </SummaryCard>
       <SummaryCard title="Storage" loading={loading}>
         {storage ? (
@@ -54,14 +56,22 @@ export function SummaryCardsView({ stats, loading }: { stats: Stats | null; load
         )}
       </SummaryCard>
       <SummaryCard title="Uploads in progress" loading={loading}>
-        <Statistic value={stats?.uploads.slots_in_use ?? 0} suffix={`/ ${stats?.uploads.slots_max ?? 0}`} />
+        <Statistic
+          value={stats?.uploads.slots_in_use ?? 0}
+          suffix={`/ ${stats?.uploads.slots_max ?? 0}`}
+          formatter={(value) => formatCount(Number(value ?? 0))}
+        />
         <Typography.Text type="secondary">
           {formatBytes(stats?.uploads.pending_bytes ?? 0)} still to upload{SEP}
-          {formatNumber(stats?.files.paused)} paused
+          {formatCount(stats?.files.paused)} paused
         </Typography.Text>
       </SummaryCard>
       <SummaryCard title="Waiting to be read" loading={loading}>
-        <Statistic value={stats?.files.queued ?? 0} suffix="files" />
+        <Statistic
+          value={stats?.files.queued ?? 0}
+          suffix="files"
+          formatter={(value) => formatCount(Number(value ?? 0))}
+        />
       </SummaryCard>
       <SummaryCard title="Reading now" loading={loading}>
         {current ? (
@@ -70,8 +80,13 @@ export function SummaryCardsView({ stats, loading }: { stats: Stats | null; load
               {current.display_name}
             </Typography.Text>
             <Typography.Text type="secondary">
-              {formatNumber(current.lines_read)} lines read{SEP}
-              {formatNumber(current.lines_accepted)} accepted
+              <span title={formatNumber(current.lines_read)}>
+                {formatCount(current.lines_read)} lines read
+              </span>
+              {SEP}
+              <span title={formatNumber(current.lines_accepted)}>
+                {formatCount(current.lines_accepted)} accepted
+              </span>
             </Typography.Text>
             {current.reader_error && (
               <Tooltip title={current.reader_error}>
@@ -86,10 +101,19 @@ export function SummaryCardsView({ stats, loading }: { stats: Stats | null; load
         )}
       </SummaryCard>
       <SummaryCard title="Read" loading={loading}>
-        <Statistic value={stats?.files.read_done ?? 0} suffix="files" />
+        <Statistic
+          value={stats?.files.read_done ?? 0}
+          suffix="files"
+          formatter={(value) => formatCount(Number(value ?? 0))}
+        />
         <Typography.Text type="secondary">
-          {formatNumber(stats?.reading.lines_read)} lines{SEP}
-          {formatNumber(stats?.reading.lines_accepted)} accepted
+          <span title={formatNumber(stats?.reading.lines_read)}>
+            {formatCount(stats?.reading.lines_read)} lines
+          </span>
+          {SEP}
+          <span title={formatNumber(stats?.reading.lines_accepted)}>
+            {formatCount(stats?.reading.lines_accepted)} accepted
+          </span>
         </Typography.Text>
       </SummaryCard>
     </div>

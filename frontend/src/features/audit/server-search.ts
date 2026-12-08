@@ -15,6 +15,8 @@ export const operations = [
   "between",
   "any_of",
   "none_of",
+  "exists",
+  "not_exists",
 ] as const;
 
 export type Rule = {

@@ -200,6 +200,29 @@ def record_counts(domains):
         raise ElasticError("Unexpected target count response from Elasticsearch.") from exc
 
 
+def suffixes_for(domains):
+    """Most frequent stored suffix per domain, for enriching Target List rows."""
+    values = list(dict.fromkeys(domains))[:1000]
+    if not values:
+        return {}
+    payload = metadata_search({
+        "size": 0, "_source": False, "track_total_hits": False, "timeout": "3s",
+        "query": {"terms": {"domain.keyword": values}},
+        "aggs": {"domains": {"terms": {"field": "domain.keyword", "size": len(values)}, "aggs": {
+            "suffix": {"terms": {"field": "suffix.keyword", "size": 1}},
+        }}},
+    })
+    try:
+        result = {}
+        for bucket in payload["aggregations"]["domains"]["buckets"]:
+            suffixes = bucket["suffix"]["buckets"]
+            if suffixes:
+                result[str(bucket["key"])] = str(suffixes[0]["key"])
+        return result
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ElasticError("Unexpected target suffix response from Elasticsearch.") from exc
+
+
 def total_records():
     payload = metadata_search({"size": 0, "_source": False, "track_total_hits": True, "timeout": "3s"})
     try:

@@ -23,6 +23,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { paths } from "@/config/paths";
+import { formatCount } from "@/utils/format";
 import { Detail, TargetLink } from "./audit-grid";
 import { auditTimestamp, href, inPeriod, processingTime, stageAt } from "./inventory";
 
@@ -342,7 +343,7 @@ export function AuditOverview() {
           </Space>
         </Flex>
       </Card>
-      <Row gutter={[16, 16]}>
+      <Row gutter={[16, 16]} align="stretch">
         {[
           {
             label: "Total targets",
@@ -350,7 +351,7 @@ export function AuditOverview() {
             url: targetHref(),
             delta: periodChange(opened),
             sub:
-              scopedTargets.filter((t) => t.enriched).length +
+              formatCount(scopedTargets.filter((t) => t.enriched).length) +
               " enriched (" +
               (Math.round(
                 (100 * scopedTargets.filter((t) => t.enriched).length) / (scopedTargets.length || 1),
@@ -367,7 +368,7 @@ export function AuditOverview() {
               : live
                 ? ""
                 : periodChange(discovered),
-            sub: checked + " checked / " + totals("untried") + " untried",
+            sub: formatCount(checked) + " checked / " + formatCount(totals("untried")) + " untried",
           },
           {
             label: "Valid credentials",
@@ -387,7 +388,7 @@ export function AuditOverview() {
             url: jobHref(""),
             delta: periodChange(jobs.map((j) => j.createdAt)),
             sub: ["done", "queued", "running"]
-              .map((stage) => jobs.filter((job) => job.stage === stage).length + " " + stage)
+              .map((stage) => formatCount(jobs.filter((job) => job.stage === stage).length) + " " + stage)
               .join(" / "),
           },
           {
@@ -397,7 +398,11 @@ export function AuditOverview() {
             delta: periodChange(
               loginPages.map((p) => scopedTargets.find((t) => t.domain === p.domain)!.discoveredAt),
             ),
-            sub: screenshotCount + " with screenshots (" + percent(screenshotCount, loginPages.length) + ")",
+            sub:
+              formatCount(screenshotCount) +
+              " with screenshots (" +
+              percent(screenshotCount, loginPages.length) +
+              ")",
           },
           {
             label: "New This Period (" + days + "d)",
@@ -415,14 +420,20 @@ export function AuditOverview() {
                 ? ""
                 : periodChange([...opened, ...discovered]),
             sub:
-              "+" + newTargets + " targets" + (newRecords === null ? "" : " / +" + newRecords + " records"),
+              "+" +
+              formatCount(newTargets) +
+              " targets" +
+              (newRecords === null ? "" : " / +" + formatCount(newRecords) + " records"),
           },
         ].map((k) => (
           <Col key={k.label} xs={24} sm={12} lg={8} xxl={4}>
-            <Card size="small">
+            <Card size="small" className="overview-stat-card">
               <Statistic
                 title={<Link to={k.url}>{k.label}</Link>}
                 value={k.value}
+                formatter={(value) =>
+                  typeof value === "number" ? formatCount(value) : String(value ?? "\u2014")
+                }
                 prefix={
                   k.label.startsWith("New This Period") && typeof k.value === "number" ? "+" : undefined
                 }
@@ -444,7 +455,7 @@ export function AuditOverview() {
           </Col>
         ))}
       </Row>
-      <Row gutter={[16, 16]}>
+      <Row gutter={[16, 16]} align="stretch">
         <Col xs={24} xl={8}>
           <TrendChart
             title="Activity Over Time"
@@ -528,9 +539,9 @@ export function AuditOverview() {
           />
         </Col>
       </Row>
-      <Row gutter={[16, 16]}>
+      <Row gutter={[16, 16]} align="stretch">
         <Col xs={24} lg={8}>
-          <Card title="Audit Status Breakdown">
+          <Card title="Audit Status Breakdown" className="overview-panel-card">
             <StatusDonut
               values={statusLabels.map((s, i) => ({
                 status: s,
@@ -561,7 +572,7 @@ export function AuditOverview() {
           </Card>
         </Col>
         <Col xs={24} lg={8}>
-          <Card title="Sensitivity Distribution">
+          <Card title="Sensitivity Distribution" className="overview-panel-card">
             {loginPages.length === 0 ? (
               <Typography.Text>No login URLs</Typography.Text>
             ) : (
@@ -612,7 +623,7 @@ export function AuditOverview() {
           </Card>
         </Col>
         <Col xs={24} lg={8}>
-          <Card title="Audits by State">
+          <Card title="Audits by State" className="overview-panel-card">
             {["done", "running", "queued"].map((s) => (
               <Link className="audit-chart-link" key={s} to={jobHref(s)}>
                 <Flex justify="space-between">
@@ -675,7 +686,7 @@ export function AuditOverview() {
           ]}
         />
       </Card>
-      <Row gutter={[16, 16]}>
+      <Row gutter={[16, 16]} align="stretch">
         {(
           [
             ["records", "Top Targets by Credential Records"],
@@ -706,7 +717,7 @@ export function AuditOverview() {
             .slice(0, 10);
           return (
             <Col key={key} xs={24} xl={8}>
-              <Card title={label}>
+              <Card title={label} className="overview-panel-card">
                 {!ranked.length && <span>No matching targets.</span>}
                 {ranked.map((row) => (
                   <Link

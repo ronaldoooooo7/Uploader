@@ -33,6 +33,7 @@ def test_engine_tables_with_test_only_inventory(monkeypatch, settings):
         "startedAt": "2026-11-26", "endedAt": "2026-11-27",
     }
     monkeypatch.setattr("audit_inventory.views.record_counts", lambda domains: {name: 42 for name in domains})
+    monkeypatch.setattr("audit_inventory.views.suffixes_for", lambda domains: {name: "com" for name in domains})
     monkeypatch.setattr("audit_inventory.views.total_records", lambda: 99)
     calls = []
 
@@ -61,11 +62,12 @@ def test_engine_tables_with_test_only_inventory(monkeypatch, settings):
     })
     assert target_page["count"] == 545 and "engine.test" not in target_page["next"]
     assert calls == [("GET", "target-page/", {
-        "category": ["Web", "CMS"], "loginPages": "present", "ordering": "-first_subdomain",
-        "page_size": 1, "page": "2",
+        "category": ["Web", "CMS"], "loginPages": "present", "enrichStatus": "done",
+        "ordering": "-first_subdomain", "page_size": 1, "page": "2",
     })]
     assert target_page["results"][0]["loginPages"] == [subdomain["loginUrl"]]
     assert target_page["results"][0]["recordCount"] == 42
+    assert target_page["results"][0]["suffix"] == "com"
 
     job_page = get_table(ConsoleOutcomeList, {"stage": "done", "from": "2026-11-25T00:00:00Z"})
     assert job_page["stages"] == {"done": 1, "all": 1}
@@ -91,6 +93,20 @@ def test_target_page_passes_boolean_search_to_engine(monkeypatch):
 
     monkeypatch.setattr(engine_tables.engine_client, "request", request)
     assert engine_tables.target_page(params, size=10)["results"] == []
+
+
+def test_target_page_enrichment_filter(monkeypatch):
+    seen = []
+
+    def request(method, resource, *, params):
+        seen.append(params.copy())
+        return {"count": 0, "results": []}
+
+    monkeypatch.setattr(engine_tables.engine_client, "request", request)
+    engine_tables.target_page(QueryDict("enrichStatus=all"), size=10)
+    engine_tables.target_page(QueryDict("enrichStatus=failed"), size=10)
+    assert "enrichStatus" not in seen[0]
+    assert seen[1]["enrichStatus"] == "failed"
 
 
 def test_credential_records_table_with_mock_elasticsearch(monkeypatch, settings):

@@ -1,6 +1,8 @@
 import { Card, Space } from "antd";
 import { Link } from "react-router-dom";
 
+import { formatCount } from "@/utils/format";
+
 type Series = { label: string; color: string; href: string; values: { count: number; url: string }[] };
 
 export function TrendChart({
@@ -27,7 +29,7 @@ export function TrendChart({
   const dateLabel = (value: string) =>
     new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
   return (
-    <Card title={title}>
+    <Card title={title} className="overview-panel-card">
       {summary && <p>{summary}</p>}
       <Space wrap>
         {series.map((s) => (
@@ -42,7 +44,7 @@ export function TrendChart({
           <g key={fraction}>
             <line x1="19" x2="484" y1={y(upper * fraction)} y2={y(upper * fraction)} stroke="#e2e8f0" />
             <text x="0" y={y(upper * fraction) + 3} fontSize="10" fill="currentColor">
-              {Math.round(upper * fraction)}
+              {formatCount(Math.round(upper * fraction))}
             </text>
           </g>
         ))}
@@ -111,7 +113,7 @@ export function StatusDonut({
         );
       })}
       <text x="60" y="65" textAnchor="middle" fontSize="16" fill="currentColor">
-        {total}
+        {formatCount(total)}
       </text>
     </svg>
   );

@@ -88,6 +88,13 @@ def leaf(node):
     field = FIELDS.get(column) or FIELDS.get(column.lower())
     if not field:
         raise bad("Unknown search field.")
+    if operator in ("exists", "not_exists"):
+        # A keyword field with an empty string is not a useful value, so exclude it too.
+        clause = {"bool": {"must": [
+            {"exists": {"field": field}},
+            {"bool": {"must_not": [{"term": {field: ""}}]}},
+        ]}}
+        return {"bool": {"must_not": [clause]}} if operator == "not_exists" else clause
     if not value.strip():
         return {"match_all": {}}
 

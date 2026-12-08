@@ -17,6 +17,7 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import { paths } from "@/config/paths";
 import { useLogout, useUser } from "@/lib/auth";
+import { formatCount } from "@/utils/format";
 
 type AuditNavigation = { targets: number; jobs: number; records?: number; running: number; queued: number };
 
@@ -41,7 +42,7 @@ export function AppLayout({
   const pageTitle = isTargetProfile
     ? "Target Profile"
     : ({
-        [paths.app.uploads.path]: "Upload History",
+        [paths.app.uploads.path]: "Upload Files",
         [paths.app.offlineTechnology.path]: "Offline technology property",
         [paths.app.users.path]: "Users",
         [paths.app.audit.path]: "System Overview",
@@ -56,8 +57,8 @@ export function AppLayout({
     ) : (
       <span className="audit-nav-label">
         <span>{label}</span>
-        <span className="audit-nav-badge" data-running={running || undefined}>
-          {badge}
+        <span className="audit-nav-badge" data-running={running || undefined} title={String(badge)}>
+          {typeof badge === "number" ? formatCount(badge) : badge}
         </span>
       </span>
     );
@@ -132,7 +133,7 @@ export function AppLayout({
                 type: "group",
                 label: "Data management",
                 children: [
-                  { key: paths.app.uploads.path, icon: <CloudUploadOutlined />, label: "Upload History" },
+                  { key: paths.app.uploads.path, icon: <CloudUploadOutlined />, label: "Upload Files" },
                 ],
               },
               ...(user.data?.is_superuser
@@ -153,7 +154,7 @@ export function AppLayout({
                 : []),
             ]}
           />
-          {selected.startsWith(paths.app.audit.path) && auditShortcuts}
+          {auditShortcuts}
           {auditNavigation && (
             <div className="audit-nav-indicator">
               <span
@@ -168,7 +169,10 @@ export function AppLayout({
                 }}
               />
               {auditNavigation.running || auditNavigation.queued
-                ? auditNavigation.running + " auditing / " + auditNavigation.queued + " queued"
+                ? formatCount(auditNavigation.running) +
+                  " auditing / " +
+                  formatCount(auditNavigation.queued) +
+                  " queued"
                 : "All audits done"}
             </div>
           )}

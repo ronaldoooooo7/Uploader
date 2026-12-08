@@ -17,7 +17,7 @@ from rest_framework.views import APIView
 from core.exceptions import ApiError
 from core.openapi import error
 from elastic.client import ElasticError
-from .elastic_metadata import metadata_summary, read_metadata, record_counts, total_records
+from .elastic_metadata import metadata_summary, read_metadata, record_counts, suffixes_for, total_records
 from .engine_profile import get_profile
 from . import engine_tables
 from .models import AuditOutcome, LoginPage, SampleRecord, Subdomain, SubdomainComment, Target
@@ -441,6 +441,8 @@ class ConsoleTargetList(TargetList):
             rows = rows.filter(business__iexact=business)
         if self.request.query_params.get("loginPages") != "all":
             rows = rows.filter(subdomains__login_pages__isnull=False)
+        if self.request.query_params.get("enrichStatus") != "all":
+            rows = rows.filter(enriched=True)
         categories = self.request.query_params.getlist("category")[:20]
         if categories:
             category_query = Q()
@@ -484,10 +486,15 @@ class ConsoleTargetList(TargetList):
         started = perf_counter()
         if not settings.ALLOW_TEST_FIXTURES:
             size = self.paginator.get_page_size(request)
+            params = request.query_params
+            if "enrichStatus" not in params:
+                params = request.query_params.copy()
+                params["enrichStatus"] = "done"  # the checkbox is on by default
             page = engine_tables.target_page(
-                request.query_params, size=size, page=request.query_params.get("page"),
+                params, size=size, page=request.query_params.get("page"),
             )
             self._add_record_counts(page["results"])
+            self._add_suffixes(page["results"])
             previous, next_url = _engine_page_links(request, page)
             return Response({
                 "count": page["count"], "results": page["results"], "previous": previous,
@@ -520,6 +527,15 @@ class ConsoleTargetList(TargetList):
             counts = {}
         for row in rows:
             row["recordCount"] = counts.get(row["domain"])
+
+    @staticmethod
+    def _add_suffixes(rows):
+        try:
+            suffixes = suffixes_for([row["domain"] for row in rows]) if rows else {}
+        except ElasticError:
+            suffixes = {}
+        for row in rows:
+            row["suffix"] = suffixes.get(row["domain"], "")
 
 
 class AuditOutcomeOrdering(OrderingFilter):

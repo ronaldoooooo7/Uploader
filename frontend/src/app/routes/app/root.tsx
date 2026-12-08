@@ -1,12 +1,11 @@
 import { lazy, Suspense } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Outlet } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { ErrorBoundary } from "@/components/errors/error-boundary";
 import { MainErrorFallback } from "@/components/errors/main-error-fallback";
 import { AppLayout } from "@/components/layouts/app-layout";
 import { ProtectedRoute } from "@/lib/protected-route";
-import { paths } from "@/config/paths";
 import { useUser } from "@/lib/auth";
 import { consoleOptions } from "@/features/audit/api/get-console";
 
@@ -23,15 +22,13 @@ export function AppRoot() {
 }
 
 function AuthenticatedWorkspace() {
-  const { pathname } = useLocation();
   const user = useUser().data;
   const options = consoleOptions(user?.id);
-  const inAudit = pathname === paths.app.audit.path || pathname.startsWith(paths.app.audit.path + "/");
-  const { data } = useQuery({ ...options, enabled: options.enabled && inAudit });
+  const { data } = useQuery(options);
   return (
     <AppLayout
       auditNavigation={
-        inAudit && data
+        data
           ? {
               targets: data.counts?.targets ?? data.targets.length,
               records: data.counts?.records ?? (data.source === "sample" ? data.records.length : undefined),

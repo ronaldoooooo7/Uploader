@@ -36,6 +36,22 @@ export function formatNumber(value: number | null | undefined): string {
   return value === null || value === undefined ? "\u2014" : value.toLocaleString("en-US");
 }
 
+const COUNT_SCALES: [number, string][] = [
+  [1_000_000_000, "b"],
+  [1_000_000, "m"],
+  [1_000, "k"],
+];
+
+/** Compact counts: 1100 -> "1.1k", 8700000 -> "8.7m", 3100000000 -> "3.1b". */
+export function formatCount(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "\u2014";
+  const magnitude = Math.abs(value);
+  for (const [size, suffix] of COUNT_SCALES) {
+    if (magnitude >= size) return (value / size).toFixed(1).replace(/\.0$/, "") + suffix;
+  }
+  return String(value);
+}
+
 export function formatDate(value: string | null | undefined): string {
   return value ? dayjs(value).format("YYYY-MM-DD HH:mm") : "\u2014";
 }
