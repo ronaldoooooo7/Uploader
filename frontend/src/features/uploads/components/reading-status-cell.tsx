@@ -3,7 +3,7 @@ import { Flex, Space, Tag, Tooltip, Typography } from "antd";
 import type { CSSProperties } from "react";
 
 import type { Upload } from "@/types/api";
-import { formatNumber } from "@/utils/format";
+import { formatCount } from "@/utils/format";
 
 /** Reserves a line that has no content (keeps the row height fixed across sorts/filters). */
 const HIDDEN: CSSProperties = { visibility: "hidden" };
@@ -16,7 +16,7 @@ export function ReadingStatusCell({ upload }: { upload: Upload }) {
   const lines =
     upload.lines_read === null
       ? null
-      : `${formatNumber(upload.lines_read)} read \u00b7 ${formatNumber(upload.lines_accepted)} accepted`;
+      : `${formatCount(upload.lines_read)} read \u00b7 ${formatCount(upload.lines_accepted)} accepted`;
   const inactive = upload.state === "uploading" || upload.state === "paused" || upload.state === "expired";
 
   return (

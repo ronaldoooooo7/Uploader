@@ -25,6 +25,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { paths } from "@/config/paths";
 import { describeError } from "@/lib/api-error";
+import { formatCount } from "@/utils/format";
 import { AuditGrid, Detail, FilterSelect, Status, TargetLink } from "./audit-grid";
 import {
   auditTimestamp,
@@ -181,7 +182,7 @@ export function LoginPages({ target }: { target: Target }) {
 export function TargetList() {
   const [params, setParams] = useSearchParams();
   const scoped = params.get("loginPages") !== "all";
-  const page = useAuditPage<Target>("targets", params, true, 10);
+  const page = useAuditPage<Target>("targets", params, true, 20);
   const targets = page.data?.results ?? [];
   const sample = page.data?.source === "sample";
   const recordCount = (target: Target) => target.recordCount ?? 0;
@@ -266,6 +267,19 @@ export function TargetList() {
             >
               Has login page <Tag>{page.data?.count ?? 0}</Tag>
             </Checkbox>
+            <Checkbox
+              checked={params.get("enrichStatus") !== "all"}
+              onChange={(e) =>
+                setParams((p) => {
+                  if (e.target.checked) p.delete("enrichStatus");
+                  else p.set("enrichStatus", "all");
+                  p.delete("page");
+                  return p;
+                })
+              }
+            >
+              Enriched data <Tag>{page.data?.count ?? 0}</Tag>
+            </Checkbox>
             <CategoryFilter targets={targets} />
             {sample && <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />}
             <FilterSelect
@@ -289,7 +303,7 @@ export function TargetList() {
             match: (t, term) => matchCount(recordCount(t), term),
             render: (t) => (
               <Link to={recordLink(t.domain)}>
-                {t.recordCount == null ? "View records" : recordCount(t) + " records"} &rarr;
+                {t.recordCount == null ? "View records" : formatCount(recordCount(t)) + " records"} &rarr;
               </Link>
             ),
             width: 140,
@@ -317,7 +331,7 @@ export function TargetList() {
                 "\u2014"
               ),
           },
-          { title: "Business", value: (t) => t.business ?? "", render: (t) => t.business || "Not enriched" },
+          { title: "Business", value: (t) => t.business ?? "", render: (t) => t.business || "\u2014" },
           {
             title: "Subdomains",
             value: (t) => t.subdomains.map((s) => s.subdomain).join(", "),
@@ -614,6 +628,7 @@ export function JobList({ domain }: { domain?: string }) {
                         ? (counts.stages[stage] ?? 0)
                         : audits.filter((job) => job.stage === stage).length
                   }
+                  formatter={(value) => formatCount(Number(value ?? 0))}
                 />
                 <Typography.Text type="secondary">{helper}</Typography.Text>
               </Card>
@@ -1054,7 +1069,11 @@ export function TargetProfile({ domain }: { domain: string }) {
                   {(["checked", "valid"] as const).map((bucket) => (
                     <Col key={bucket} xs={12} md={6}>
                       <Card size="small">
-                        <Statistic title={bucket === "checked" ? "Processed" : "Valid"} value={sum(bucket)} />
+                        <Statistic
+                          title={bucket === "checked" ? "Processed" : "Valid"}
+                          value={sum(bucket)}
+                          formatter={(value) => formatCount(Number(value ?? 0))}
+                        />
                         <Link target="_blank" rel="noreferrer" to={recordLink(domain, bucket)}>
                           More info
                         </Link>

@@ -101,7 +101,12 @@ Example:
 - Nodes: `{"type":"AND"/"OR","left":<node>,"right":<node>}`, `{"type":"NOT","expr":<node>}`,
   `{"type":"COND","column":...,"operator":...,"value":...,"value2":...}`.
 - Operators: `contains`, `not_contains`, `equals`, `not_equals`, `starts_with`, `ends_with`,
-  `regex`, `any_of`, `none_of`, `gt`, `gte`, `lt`, `lte`, `between`, `eq`, `neq`.
+  `regex`, `any_of`, `none_of`, `gt`, `gte`, `lt`, `lte`, `between`, `eq`, `neq`,
+  **`exists`, `not_exists`** (proposed 2026-12-08, pending Engine sign-off).
+- `exists` / `not_exists` carry `value: "*"` (no other value is required). Semantics: the field
+  is present and nonblank; for list fields (`subdomains`, `login_pages`, `technologies`,
+  `tech_categories`, `sensitivity`) it means at least one nonblank element/related row. Manual
+  syntax `business: *` maps to `exists`, `business: !*` and `business is empty` to `not_exists`.
 - Columns: `domain`/`target`, `business`, `company`, `nationality`, `language`, `suffix`,
   `subdomains`, `login_pages`, `technologies`, `tech_categories`, `sensitivity`,
   `status`, `record_count`, `discoveredAt`, `validatedAt`.

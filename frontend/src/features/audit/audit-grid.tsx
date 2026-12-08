@@ -216,6 +216,7 @@ export function AuditGrid<Row extends object>({
   const parsedDraft = draft === null ? null : queryLanguage.parseManualQuery(draft, meta);
   const ruleType = meta[columnKey(field)]?.type;
   const applicableOperations = operations.filter((value) => {
+    if (["exists", "not_exists"].includes(value)) return true;
     if (["equals", "not_equals"].includes(value)) return true;
     if (ruleType === "number") return [">", ">=", "<", "<=", "between"].includes(value);
     if (["any_of", "none_of"].includes(value)) return ruleType === "list" || ruleType === "multiselect";
@@ -245,8 +246,9 @@ export function AuditGrid<Row extends object>({
     if (next.toString() !== params.toString()) setParams(next);
   }
   function applyRule() {
-    if (!term.trim()) return;
-    const rule = { field, operation, term, not: negated, join, end };
+    const valueLess = operation === "exists" || operation === "not_exists";
+    if (!valueLess && !term.trim()) return;
+    const rule = { field, operation, term: valueLess ? "*" : term, not: negated, join, end };
     writeRules(
       ruleIndex === null ? [...rules, rule] : rules.map((r, index) => (index === ruleIndex ? rule : r)),
     );
@@ -547,7 +549,10 @@ export function AuditGrid<Row extends object>({
               onPressEnter={applyRule}
             />
           )}
-          <Button disabled={!term.trim()} onClick={applyRule}>
+          <Button
+            disabled={operation !== "exists" && operation !== "not_exists" && !term.trim()}
+            onClick={applyRule}
+          >
             {ruleIndex === null ? "Add rule" : "Update rule"}
           </Button>
           <Input.TextArea

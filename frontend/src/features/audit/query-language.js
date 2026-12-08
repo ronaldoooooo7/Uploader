@@ -1,6 +1,15 @@
 // Boolean filter grammar and comparisons from the approved sample console.
 export const queryLanguage = {
   matchCondition(rawVal, type, op, val1, val2) {
+    if (op === "exists" || op === "not_exists") {
+      const present =
+        rawVal === null || rawVal === undefined
+          ? false
+          : Array.isArray(rawVal)
+            ? rawVal.some((item) => String(item).trim() !== "")
+            : String(rawVal).trim() !== "";
+      return op === "exists" ? present : !present;
+    }
     if (type === "number") {
       const num = Number(rawVal);
       const v1 = Number(val1);
@@ -147,6 +156,11 @@ export const queryLanguage = {
         i++;
         continue;
       }
+      if (input.slice(i, i + 2) === "!*") {
+        tokens.push({ type: "WORD", value: "!*" });
+        i += 2;
+        continue;
+      }
       const two = input.slice(i, i + 2);
       if ([">=", "<=", "!=", "=="].includes(two)) {
         tokens.push({ type: "OP", value: two });
@@ -239,35 +253,56 @@ export const queryLanguage = {
         if (!colTok || (colTok.type !== "WORD" && colTok.type !== "STRING")) {
           throw new Error(`Expected column name near '${colTok ? colTok.value : "end"}'`);
         }
-        const colKey = this.resolveColumnKey(colTok.value, colMetaMap);
+        // Kibana-style shorthand: "business: *" / "business: !*".
+        const colon = colTok.value.endsWith(":");
+        const colName = colon ? colTok.value.slice(0, -1) : colTok.value;
+        const colKey = this.resolveColumnKey(colName, colMetaMap);
         if (!colKey) {
           const validCols = Object.keys(colMetaMap).join(", ");
-          throw new Error(`Unknown column '${colTok.value}'. Available: ${validCols}`);
+          throw new Error(`Unknown column '${colName}'. Available: ${validCols}`);
         }
 
-        const opTok = next();
-        if (!opTok) throw new Error(`Expected operator after '${colTok.value}'`);
-        let opRaw = opTok.value.toLowerCase();
+        let opTok = null;
+        let valTok;
+        let opRaw;
+        if (colon) {
+          valTok = next();
+          if (!valTok || valTok.type === "LPAREN" || valTok.type === "RPAREN") {
+            throw new Error(`Expected value after '${colName}:'`);
+          }
+          opRaw = valTok.value === "*" ? "exists" : valTok.value === "!*" ? "not_exists" : "equals";
+        } else {
+          opTok = next();
+          if (!opTok) throw new Error(`Expected operator after '${colName}'`);
+          opRaw = opTok.value.toLowerCase();
 
-        // Multi-word operators: "not contains", "does not contain", "starts with", "ends with", "not equals", "is not"
-        if (opRaw === "not" && peek() && peek().type === "WORD") {
-          opRaw = "not_" + next().value.toLowerCase();
-        } else if (
-          opRaw === "is" &&
-          peek() &&
-          peek().type === "WORD" &&
-          peek().value.toLowerCase() === "not"
-        ) {
-          next();
-          opRaw = "not_equals";
-        } else if (
-          (opRaw === "starts" || opRaw === "ends") &&
-          peek() &&
-          peek().type === "WORD" &&
-          peek().value.toLowerCase() === "with"
-        ) {
-          next();
-          opRaw = opRaw + "_with";
+          // Multi-word operators: "not contains", "starts with", "ends with", "not equals", "is empty", "is not empty"
+          if (opRaw === "not" && peek() && peek().type === "WORD") {
+            opRaw = "not_" + next().value.toLowerCase();
+          } else if (
+            opRaw === "is" &&
+            peek() &&
+            peek().type === "WORD" &&
+            peek().value.toLowerCase() === "not"
+          ) {
+            next();
+            opRaw = "not_equals";
+            if (peek() && peek().value.toLowerCase() === "empty") {
+              next();
+              opRaw = "exists";
+            }
+          } else if (opRaw === "is" && peek() && peek().value.toLowerCase() === "empty") {
+            next();
+            opRaw = "not_exists";
+          } else if (
+            (opRaw === "starts" || opRaw === "ends") &&
+            peek() &&
+            peek().type === "WORD" &&
+            peek().value.toLowerCase() === "with"
+          ) {
+            next();
+            opRaw = opRaw + "_with";
+          }
         }
 
         const opMap = {
@@ -300,6 +335,10 @@ export const queryLanguage = {
           none_of: "none_of",
           not_in: "none_of",
           between: "between",
+          exists: "exists",
+          not_exists: "not_exists",
+          empty: "not_exists",
+          not_empty: "exists",
         };
         let normalizedOp = opMap[opRaw];
         if (!normalizedOp) throw new Error(`Unsupported operator '${opTok.value}'`);
@@ -310,9 +349,26 @@ export const queryLanguage = {
           if (normalizedOp === "not_equals") normalizedOp = "neq";
         }
 
-        const valTok = next();
-        if (!valTok || valTok.type === "LPAREN" || valTok.type === "RPAREN") {
-          throw new Error(`Expected value after '${colTok.value} ${opTok.value}'`);
+        if (!colon && normalizedOp !== "exists" && normalizedOp !== "not_exists") {
+          valTok = next();
+          if (!valTok || valTok.type === "LPAREN" || valTok.type === "RPAREN") {
+            throw new Error(`Expected value after '${colName} ${opTok.value}'`);
+          }
+        } else if (!colon && peek() && !["AND", "OR", "NOT"].includes(String(peek().value).toUpperCase())) {
+          valTok = next(); // the rule builder emits a redundant "*" value
+        }
+        if (!valTok) {
+          if (normalizedOp === "exists" || normalizedOp === "not_exists") {
+            valTok = { value: "*" }; // "business is empty" has no value token
+          } else {
+            throw new Error(`Expected value after '${colName} ${opTok ? opTok.value : ":"}'`);
+          }
+        } else if (
+          (normalizedOp === "exists" || normalizedOp === "not_exists") &&
+          !colon &&
+          ["AND", "OR", "NOT"].includes(String(valTok.value).toUpperCase())
+        ) {
+          throw new Error(`Unexpected token '${valTok.value}'`);
         }
         let value2 = "";
         if (normalizedOp === "between") {
@@ -366,7 +422,9 @@ export const queryLanguage = {
 
   // Evaluates rules with AND having higher precedence than OR, plus arbitrary NOT per rule
   evaluateAdvancedQuery(row, rules, colMetaMap) {
-    const activeRules = (rules || []).filter((r) => String(r.value ?? "").trim() !== "");
+    const activeRules = (rules || []).filter(
+      (r) => ["exists", "not_exists"].includes(r.operation) || String(r.value ?? "").trim() !== "",
+    );
     if (!activeRules.length) return true;
 
     // Split into OR-groups of AND-ed conditions

@@ -39,7 +39,10 @@ describe("SummaryCardsView", () => {
     expect(screen.getByText("3.00 GB")).toBeInTheDocument();
     expect(screen.getByText("80.0 GB")).toBeInTheDocument();
     expect(screen.getByText("customers.csv")).toBeInTheDocument();
-    expect(screen.getByText(/1,100 lines \u00b7 1,040 accepted/)).toBeInTheDocument();
+    expect(screen.getByText("1.1k lines")).toBeInTheDocument();
+    expect(screen.getByText("1k accepted")).toBeInTheDocument();
+    expect(screen.getByTitle("1,100")).toBeInTheDocument();
+    expect(screen.getByTitle("1,040")).toBeInTheDocument();
   });
 
   it("explains when the storage cannot be reached", () => {

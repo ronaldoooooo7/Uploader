@@ -47,6 +47,35 @@ describe("reference filters and sample outcomes", () => {
     expect(screen.getByLabelText("Password unavailable")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Reveal" })).toBeNull();
   });
+  it("parses Kibana-style exists and is-empty conditions", () => {
+    const cols = {
+      business: { label: "Business", type: "string", getValue: (row: { business: string }) => row.business },
+    };
+    const filled = queryLanguage.parseManualQuery("business: *", cols);
+    expect(filled.ok).toBe(true);
+    if (filled.ok) {
+      expect(filled.ast).toMatchObject({ type: "COND", column: "business", operator: "exists", value: "*" });
+      expect(queryLanguage.evaluateManualAst({ business: "Retail" }, filled.ast, cols)).toBe(true);
+      expect(queryLanguage.evaluateManualAst({ business: "" }, filled.ast, cols)).toBe(false);
+    }
+    const missing = queryLanguage.parseManualQuery("business is empty", cols);
+    expect(missing.ok).toBe(true);
+    if (missing.ok) {
+      expect(missing.ast).toMatchObject({ operator: "not_exists" });
+      expect(queryLanguage.evaluateManualAst({ business: "" }, missing.ast, cols)).toBe(true);
+    }
+    const fromRules = queryLanguage.parseManualQuery('business exists "*"', cols);
+    expect(fromRules.ok).toBe(true);
+    if (fromRules.ok) {
+      expect(fromRules.ast).toMatchObject({ operator: "exists" });
+    }
+    const negated = queryLanguage.parseManualQuery("NOT business: !*", cols);
+    expect(negated.ok).toBe(true);
+    if (negated.ok) {
+      expect(queryLanguage.evaluateManualAst({ business: "Retail" }, negated.ast, cols)).toBe(true);
+    }
+  });
+
   it("sends applied Boolean filters and compound column filters to the paginated API", () => {
     const filters = new URLSearchParams({
       query: 'NOT (domain contains "test" OR record_count < 2)',

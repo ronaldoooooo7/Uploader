@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatBytes, formatDuration, formatNumber } from "./format";
+import { formatBytes, formatCount, formatDuration, formatNumber } from "./format";
 
 describe("formatBytes", () => {
   it.each([
@@ -30,4 +30,14 @@ describe("formatDuration", () => {
 it("formatNumber uses thousands separators", () => {
   expect(formatNumber(1234567)).toBe("1,234,567");
   expect(formatNumber(null)).toBe("\u2014");
+});
+
+it("formatCount abbreviates large integer counts", () => {
+  expect(formatCount(0)).toBe("0");
+  expect(formatCount(999)).toBe("999");
+  expect(formatCount(1000)).toBe("1k");
+  expect(formatCount(1100)).toBe("1.1k");
+  expect(formatCount(8_700_000)).toBe("8.7m");
+  expect(formatCount(3_100_000_000)).toBe("3.1b");
+  expect(formatCount(null)).toBe("\u2014");
 });

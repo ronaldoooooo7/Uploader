@@ -85,7 +85,39 @@ def technology_filter(key, operator, value, record):
     ))
 
 
+def exists_filter(column, record):
+    """Kibana-style 'field exists': a nonblank value on simple fields, a row on list fields."""
+    fields = RECORD_FIELDS if record else TARGET_FIELDS
+    if column in ("login_pages", "sensitivity"):
+        if record:
+            return Q(login_page__isnull=False)
+        rows = LoginPage.objects.filter(subdomain__target_id=OuterRef("pk"))
+        if column == "sensitivity":
+            rows = rows.exclude(sensitivity="")
+        return Q(Exists(rows))
+    if column == "subdomains":
+        return (Q(login_page__subdomain__isnull=False) if record else
+                Q(Exists(Subdomain.objects.filter(target_id=OuterRef("pk")))))
+    if column in ("technologies", "tech_categories"):
+        return Q(RawSQL(
+            "EXISTS (SELECT 1 FROM jsonb_array_elements((SELECT t.technologies FROM "
+            "audit_inventory_target t JOIN audit_inventory_subdomain s ON s.target_id=t.id "
+            "JOIN audit_inventory_loginpage p ON p.subdomain_id=s.id "
+            "WHERE p.id=audit_inventory_samplerecord.login_page_id)) item)",
+            [], output_field=BooleanField(),
+        )) if record else ~Q(technologies=[])
+    if column in fields:
+        field = fields[column]
+        return Q(**{field + "__isnull": False}) & ~Q(**{field: ""})
+    if not record and column in ("record_count", "sensitivity_score"):
+        return Q(**{column + "__isnull": False})
+    raise bad_filter("Unknown search field.")
+
+
 def leaf(column, operator, value, second, record):
+    if operator in ("exists", "not_exists"):
+        result = exists_filter(column, record)
+        return ~result if operator == "not_exists" else result
     if not value.strip():
         return Q(pk__isnull=False)
     if operator == "regex":

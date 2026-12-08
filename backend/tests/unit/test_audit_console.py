@@ -5,7 +5,9 @@ from threading import Thread
 import pytest
 from django.core.management import call_command
 
-from audit_inventory.models import AuditOutcome, SampleRecord
+from audit_inventory.elastic_query import advanced_filter
+from audit_inventory.models import AuditOutcome, SampleRecord, Target
+from audit_inventory.query_filters import advanced_queryset
 from audit_inventory.sample_progress import advance_sample_outcomes
 
 pytestmark = pytest.mark.django_db
@@ -99,6 +101,24 @@ def test_elastic_connector_reads_credentials_and_metadata(auth_api, settings):
     assert row["url"] == "https://example.test/path"
     assert row["discoveredAt"] == "2026-11-21T00:00:00Z"
     assert auth_api.get("/api/audit/console/").data["records"] == []
+
+
+def test_exists_operator_filters_both_backends():
+    Target.objects.create(domain="filled.example", business="Retail")
+    Target.objects.create(domain="blank.example", business="")
+    tree = {"type": "COND", "column": "business", "operator": "exists", "value": "*"}
+    rows = advanced_queryset(Target.objects.all(), json.dumps(tree))
+    assert [row.domain for row in rows] == ["filled.example"]
+    missing = {**tree, "operator": "not_exists"}
+    assert [row.domain for row in advanced_queryset(Target.objects.all(), json.dumps(missing))] == ["blank.example"]
+
+    es_tree = {"type": "COND", "column": "suffix", "operator": "exists", "value": "*"}
+    assert advanced_filter(json.dumps(es_tree)) == {"bool": {"must": [
+        {"exists": {"field": "suffix.keyword"}},
+        {"bool": {"must_not": [{"term": {"suffix.keyword": ""}}]}},
+    ]}}
+    es_missing = {**es_tree, "operator": "not_exists"}
+    assert "must_not" in advanced_filter(json.dumps(es_missing))["bool"]
 
 
 def test_elastic_advanced_search_compiles_to_query_dsl(auth_api, settings):

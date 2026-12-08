@@ -688,6 +688,19 @@ nav[aria-label="Target breadcrumb"] {
   font-size: 11px;
   line-height: 18px;
 }
+/* System Overview: every card in a stretched Row fills the same row height. */
+.overview-stat-card,
+.overview-panel-card {
+  height: 100%;
+}
+.overview-stat-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 168px;
+}
+.overview-stat-card .ant-statistic {
+  margin-bottom: 6px;
+}
 .audit-nav-indicator {
   padding: 8px 12px;
   color: #475569;

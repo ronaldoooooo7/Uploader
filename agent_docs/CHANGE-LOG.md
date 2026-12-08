@@ -4,6 +4,48 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-08 — Target List filters, compact counts and sidebar (D71)
+
+### Added / Changed
+- Target List default page size changed from 10 to 20 (D72).
+- Sorting by Record Count, Suffix and Sensitivity was **not** changed: the live Engine rejects all
+  three `ordering` keys, and the owner chose to drop the request rather than wire a UI that would
+  return 400. The three keys remain documented in the Engine proposal §3.
+- `formatCount()` in `utils/format.ts`; applied to sidebar badges, dashboard summary cards, System
+  Overview statistics, Audit Monitor counters, trend/donut labels and reading status. Exact values
+  remain in tooltips.
+- Target List: new **Enriched data** checkbox (on by default) writes `enrichStatus=done`; clearing it
+  writes `enrichStatus=all`. Engine's real API already accepts `done`/`failed` (verified live: 18
+  enriched of 20 total). Backend forwards the parameter and skips the `all` sentinel; the fixture
+  branch filters `enriched=True`.
+- Empty Business cells now render `—` instead of "Not enriched".
+- Advanced Search: `exists` / `not_exists` operators (Kibana-style `business: *`, `business: !*`,
+  `business is empty`) added to the parser, local matcher, rule allow-list/dropdown, PostgreSQL
+  compiler and Elasticsearch compiler. Engine's `advanced` AST contract updated in
+  `agent_docs/engine-target-page-api-proposal.md` — **Engine implementation is still required**;
+  live Target List currently answers 400 `Unsupported operator for business: exists`.
+- Target List suffix now comes from Elasticsearch: `suffixes_for()` aggregates `suffix.keyword` per
+  domain and `ConsoleTargetList` injects it into Engine rows (verified live: `com`, `io`).
+- Sidebar count badges and Quick Profiles now render on Upload Files, Offline technology and Users
+  routes (the console query is no longer gated to `/audit-management/*`).
+- System Overview cards in **every** row (statistics, three trend charts, status/distribution and
+  top-target rankings) now use `Row align="stretch"` plus `height: 100%` on the cards, so each row's
+  boxes have equal width and height. Verified in the live DOM: chart row 285px each, status row 373px
+  each, stat row 168px each. Left-console item and page title renamed to **Upload Files**.
+
+### Tests
+- Frontend `npm run check`: typecheck, ESLint, Prettier, 21 files / 102 tests passed (new
+  `formatCount` cases and Kibana-style syntax tests).
+- Backend: `pytest tests/unit` — 309 passed after fixing one assertion; targeted rerun of
+  `test_audit_console.py` and `test_engine_audit_tables.py` — 13 passed.
+- Live API: default Target List `count=18` with `enrichStatus=all` `count=20`; suffixes populated;
+  `advanced` with `exists` returns 400 from Engine as expected.
+
+### Next
+- Send the exists/`not_exists` operator addition to the Engine team (proposal §4); no Engine code was
+  changed here.
+- Owner to review the UI on the running dev server. No commit or push was made.
+
 ## 2026-12-07 — Target List modal UI updates (D70)
 
 ### Added / Changed

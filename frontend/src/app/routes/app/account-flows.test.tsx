@@ -13,6 +13,17 @@ import { AppRoot } from "./root";
 import { UsersRoute } from "./users";
 
 const account = { id: 7, username: "alex", email: "", is_superuser: false, force_password_change: false };
+// The sidebar console query now runs on every authenticated page.
+const consoleData = {
+  source: "sample",
+  targets: [],
+  audits: [],
+  records: [],
+  comments: {},
+  counts: { targets: 0, records: 0, jobs: 0, stages: {} },
+};
+const withConsole = (path: string, fallback: unknown) =>
+  path === "/audit/console/" ? consoleData : fallback;
 
 function History() {
   const location = useLocation();
@@ -40,7 +51,7 @@ it("returns a signed-out visitor to the requested filter and page after login", 
   const post = vi
     .spyOn(api, "post")
     .mockResolvedValue({ data: { access: "new-access", refresh: "new-refresh" } });
-  vi.spyOn(api, "get").mockResolvedValue({ data: account });
+  vi.spyOn(api, "get").mockImplementation(async (path) => ({ data: withConsole(path, account) }));
   visit("/?name=report&page=3");
   fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "alex" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "fixture" } });
@@ -59,7 +70,12 @@ it("filters the user directory on Apply and confirms reactivation of the selecte
   const admin = { ...account, is_superuser: true, is_active: true };
   let member = { ...account, username: "sam", id: 9, is_active: false };
   const get = vi.spyOn(api, "get").mockImplementation(async (path) => ({
-    data: path === "/auth/me/" ? admin : { count: 1, results: [member] },
+    data:
+      path === "/audit/console/"
+        ? consoleData
+        : path === "/auth/me/"
+          ? admin
+          : { count: 1, results: [member] },
   }));
   const patch = vi.spyOn(api, "patch").mockImplementation(async () => {
     member = { ...member, is_active: true };
@@ -84,7 +100,7 @@ it("filters the user directory on Apply and confirms reactivation of the selecte
 
 it("opens the profile from the header, keeps a failed edit for retry, and can clear email", async () => {
   authTokens.set("access", "refresh");
-  vi.spyOn(api, "get").mockResolvedValue({ data: account });
+  vi.spyOn(api, "get").mockImplementation(async (path) => ({ data: withConsole(path, account) }));
   const save = vi
     .spyOn(api, "patch")
     .mockRejectedValueOnce(new Error("Email service unavailable"))
@@ -110,7 +126,9 @@ it("opens the profile from the header, keeps a failed edit for retry, and can cl
 
 it("forces first login through password confirmation and clears the session on success", async () => {
   authTokens.set("old-access", "old-refresh");
-  vi.spyOn(api, "get").mockResolvedValue({ data: { ...account, force_password_change: true } });
+  vi.spyOn(api, "get").mockImplementation(async (path) => ({
+    data: withConsole(path, { ...account, force_password_change: true }),
+  }));
   const change = vi.spyOn(api, "post").mockResolvedValue({ data: null });
   visit("/users");
   expect(await screen.findByText("Set a new password to continue.")).toBeInTheDocument();
@@ -135,7 +153,7 @@ it("forces first login through password confirmation and clears the session on s
 
 it("shows the login notice only after a voluntary password change succeeds", async () => {
   authTokens.set("old-access", "old-refresh");
-  vi.spyOn(api, "get").mockResolvedValue({ data: account });
+  vi.spyOn(api, "get").mockImplementation(async (path) => ({ data: withConsole(path, account) }));
   vi.spyOn(api, "post")
     .mockRejectedValueOnce(new Error("Incorrect current password"))
     .mockResolvedValueOnce({ data: null });
@@ -161,7 +179,15 @@ it("shows the login notice only after a voluntary password change succeeds", asy
 
 it("recovers from a failed profile lookup and redirects a regular user away from Users", async () => {
   authTokens.set("access", "refresh");
-  vi.spyOn(api, "get").mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValue({ data: account });
+  let failedMe = false;
+  vi.spyOn(api, "get").mockImplementation(async (path) => {
+    if (path === "/audit/console/") return { data: consoleData };
+    if (path === "/auth/me/" && !failedMe) {
+      failedMe = true;
+      throw new Error("Unavailable");
+    }
+    return { data: account };
+  });
   visit("/users");
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   expect(await screen.findByText(/History view/)).toBeInTheDocument();
@@ -177,7 +203,12 @@ it("provisions an account and clears the one-time credentials when the dialog cl
   authTokens.set("access", "refresh");
   const admin = { ...account, is_superuser: true, is_active: true };
   vi.spyOn(api, "get").mockImplementation(async (path) => ({
-    data: path === "/auth/me/" ? admin : { count: 1, results: [admin] },
+    data:
+      path === "/audit/console/"
+        ? consoleData
+        : path === "/auth/me/"
+          ? admin
+          : { count: 1, results: [admin] },
   }));
   const create = vi
     .spyOn(api, "post")
