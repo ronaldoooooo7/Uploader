@@ -484,12 +484,31 @@ class ConsoleTargetList(TargetList):
     })})
     def list(self, request, *args, **kwargs):
         started = perf_counter()
+        primary_order = (request.query_params.get("ordering") or "").split(",")[0].strip()
+        elastic_sort = primary_order.lstrip("-") if primary_order.lstrip("-") in ("record_count", "suffix") else None
+        descending = primary_order.startswith("-")
         if not settings.ALLOW_TEST_FIXTURES:
             size = self.paginator.get_page_size(request)
             params = request.query_params
             if "enrichStatus" not in params:
                 params = request.query_params.copy()
                 params["enrichStatus"] = "done"  # the checkbox is on by default
+            if elastic_sort:
+                all_rows = self._all_engine_targets(params)
+                if elastic_sort == "record_count":
+                    self._add_record_counts(all_rows)
+                    all_rows.sort(key=lambda r: (-(r.get("recordCount") or 0) if descending else (r.get("recordCount") or 0), r["domain"]))
+                    page = self.paginate_queryset(all_rows)
+                    self._add_suffixes(page)
+                else:
+                    self._add_suffixes(all_rows)
+                    all_rows = self._sort_by_suffix(all_rows, descending=descending, get_suffix=lambda r: r.get("suffix") or "", get_domain=lambda r: r["domain"])
+                    page = self.paginate_queryset(all_rows)
+                    self._add_record_counts(page)
+                response = self.get_paginated_response(page)
+                response.data["source"] = credential_source()
+                response.data["elapsedMs"] = round((perf_counter() - started) * 1000)
+                return response
             page = engine_tables.target_page(
                 params, size=size, page=request.query_params.get("page"),
             )
@@ -502,17 +521,37 @@ class ConsoleTargetList(TargetList):
                 "source": credential_source(),
             })
         live = credential_source() == "elastic"
+        counts = {}
+        suffixes = {}
         with filter_budget(bool(request.query_params.get("advanced"))):
             rows = self.filter_queryset(self.get_queryset())
-            page = self.paginate_queryset(rows)
-        counts = {}
-        if live:
-            try:
-                counts = record_counts([target.domain for target in page])
-            except ElasticError:
-                pass  # Targets remain usable when Elastic cannot supply counts.
+            if live and elastic_sort:
+                row_list = list(rows)
+                domains = [target.domain for target in row_list]
+                if elastic_sort == "record_count":
+                    counts = self._safe_elastic_map(domains, record_counts)
+                    row_list.sort(key=lambda t: (-(counts.get(t.domain, 0)) if descending else counts.get(t.domain, 0), t.domain))
+                else:
+                    suffixes = self._safe_elastic_map(domains, suffixes_for)
+                    row_list = self._sort_by_suffix(
+                        row_list,
+                        descending=descending,
+                        get_suffix=lambda t: suffixes.get(t.domain) or t.suffix or "",
+                        get_domain=lambda t: t.domain,
+                    )
+                page = self.paginate_queryset(row_list)
+            else:
+                page = self.paginate_queryset(rows)
+        if live and elastic_sort != "record_count":
+            counts = self._safe_elastic_map([target.domain for target in page], record_counts)
+        if live and elastic_sort != "suffix":
+            suffixes = self._safe_elastic_map([target.domain for target in page], suffixes_for)
         response = self.get_paginated_response([
-            {**target_data(target), "recordCount": counts.get(target.domain) if live else target.record_count}
+            {
+                **target_data(target),
+                "suffix": (suffixes.get(target.domain) or target.suffix) if live else target.suffix,
+                "recordCount": counts.get(target.domain) if live else target.record_count,
+            }
             for target in page
         ])
         response.data["source"] = credential_source()
@@ -520,20 +559,50 @@ class ConsoleTargetList(TargetList):
         return response
 
     @staticmethod
-    def _add_record_counts(rows):
-        try:
-            counts = record_counts([row["domain"] for row in rows]) if rows else {}
-        except ElasticError:
-            counts = {}
+    def _all_engine_targets(params):
+        query = params.copy()
+        query.pop("ordering", None)
+        query.pop("page", None)
+        rows = []
+        page_num = 1
+        while True:
+            payload = engine_tables.target_page(query, size=200, page=page_num)
+            batch = payload.get("results") or []
+            rows.extend(batch)
+            if not batch or len(rows) >= payload.get("count", 0):
+                break
+            page_num += 1
+        return rows
+
+    @staticmethod
+    def _safe_elastic_map(domains, fetcher, batch_size=250):
+        result = {}
+        for i in range(0, len(domains), batch_size):
+            batch = domains[i : i + batch_size]
+            try:
+                result.update(fetcher(batch))
+            except ElasticError:
+                pass  # Targets remain usable when Elastic cannot supply counts or suffixes.
+        return result
+
+    @staticmethod
+    def _sort_by_suffix(rows, *, descending, get_suffix, get_domain):
+        non_empty = [row for row in rows if get_suffix(row)]
+        empty = [row for row in rows if not get_suffix(row)]
+        non_empty.sort(key=get_domain)
+        non_empty.sort(key=lambda row: get_suffix(row).lower(), reverse=descending)
+        empty.sort(key=get_domain)
+        return non_empty + empty
+
+    @classmethod
+    def _add_record_counts(cls, rows):
+        counts = cls._safe_elastic_map([row["domain"] for row in rows], record_counts) if rows else {}
         for row in rows:
             row["recordCount"] = counts.get(row["domain"])
 
-    @staticmethod
-    def _add_suffixes(rows):
-        try:
-            suffixes = suffixes_for([row["domain"] for row in rows]) if rows else {}
-        except ElasticError:
-            suffixes = {}
+    @classmethod
+    def _add_suffixes(cls, rows):
+        suffixes = cls._safe_elastic_map([row["domain"] for row in rows], suffixes_for) if rows else {}
         for row in rows:
             row["suffix"] = suffixes.get(row["domain"], "")
 

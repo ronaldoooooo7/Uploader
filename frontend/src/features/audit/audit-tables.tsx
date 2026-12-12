@@ -1,3 +1,4 @@
+import { ExportOutlined } from "@ant-design/icons";
 import { DetailTable } from "./audit-grid";
 import {
   Segmented,
@@ -8,7 +9,6 @@ import {
   Collapse,
   Input,
   Card,
-  Descriptions,
   Flex,
   Modal,
   Popover,
@@ -220,9 +220,9 @@ export function TargetList() {
           loading: page.isFetching,
           ordering: {
             "Target (domain)": "domain",
-            ...(sample
-              ? { "Record Count": "record_count", Sensitivity: "sensitivity_score", Suffix: "suffix" }
-              : {}),
+            "Record Count": "record_count",
+            Suffix: "suffix",
+            ...(sample ? { Sensitivity: "sensitivity_score" } : {}),
             Business: "business",
             Nationality: "nationality",
             Language: "language",
@@ -952,6 +952,7 @@ export function Screenshots({ job }: { job?: Job }) {
 export function TargetProfile({ domain }: { domain: string }) {
   const { records, comments } = useAuditSample().data;
   const query = useAuditTarget(domain);
+  const [techExpanded, setTechExpanded] = useState(false);
   if (query.isPending) return <Typography.Text>Loading target profile&hellip;</Typography.Text>;
   if (query.isError && !("status" in query.error && query.error.status === 404))
     return (
@@ -978,61 +979,123 @@ export function TargetProfile({ domain }: { domain: string }) {
       : "done";
   const sum = (field: "total" | "checked" | "valid") =>
     targetJobs.reduce((count, row) => count + (row[field] ?? 0), 0);
+  const stack = [...target.technologies].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const categories = unique(stack.map((tech) => tech.category));
+  const suffixLabel = target.suffix
+    ? target.suffix.startsWith(".")
+      ? target.suffix
+      : "." + target.suffix
+    : null;
   return (
     <Flex vertical gap={16}>
-      <Card
-        title={
-          <Space wrap>
-            <span>{domain}</span>
-            {target.suffix && <Tag>{target.suffix}</Tag>}
-            <Status value={targetJobs.length ? stage : "Not audited"} />
-            <Tag>{target.enriched ? "Enriched" : "Unenriched"}</Tag>
-          </Space>
-        }
-        extra={
-          <Space wrap>
+      <Card className="target-hero-card">
+        <div className="target-hero-header">
+          <Flex vertical gap={4}>
+            <Flex align="center" gap={8} wrap="wrap">
+              <span className="target-hero-domain">{domain}</span>
+              {suffixLabel && <Tag className="target-suffix-tag">{suffixLabel}</Tag>}
+              <Status value={targetJobs.length ? stage : "Not audited"} />
+              <Tag color={target.enriched ? "success" : "default"}>
+                {target.enriched ? "Enriched" : "Unenriched"}
+              </Tag>
+            </Flex>
+            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+              {target.enriched
+                ? "Enriched target intelligence shown below."
+                : "Enriched metadata is not available for this domain."}
+            </Typography.Text>
+          </Flex>
+          <Flex align="center" gap={12} wrap="wrap">
+            <div className="target-records-box">
+              <div>
+                <span className="target-field-label" style={{ marginBottom: 2 }}>
+                  Total Credential Records
+                </span>
+                <span className="target-records-value">
+                  {target.recordCount == null ? "\u2014" : formatCount(target.recordCount)}
+                </span>
+              </div>
+              <Link
+                className="target-detail-btn"
+                aria-label="View credential records"
+                target="_blank"
+                rel="noreferrer"
+                to={recordLink(domain)}
+              >
+                <span>Detail</span>
+                <ExportOutlined aria-hidden="true" />
+              </Link>
+            </div>
             <QueueDialog targets={[target]} label="Queue for Audit" />
-          </Space>
-        }
-      >
-        <Typography.Paragraph>
-          {target.enriched
-            ? "Enriched target intelligence shown below."
-            : "Enriched metadata is not available for this domain."}
-        </Typography.Paragraph>
-        <Space wrap>
-          <Typography.Text strong>Total Credential Records</Typography.Text>
-          <span>{target.recordCount ?? "\u2014"}</span>
-          <Link aria-label="View credential records" target="_blank" rel="noreferrer" to={recordLink(domain)}>
-            Detail
-          </Link>
-        </Space>
-        {target.enriched && (
-          <Descriptions
-            items={["business", "company", "nationality", "language"].map((k) => ({
-              key: k,
-              label: k[0].toUpperCase() + k.slice(1),
-              children:
-                k === "nationality" ? (
-                  <Nationality value={target.nationality} />
-                ) : (
-                  String(target[k as keyof Target] || "\u2014")
-                ),
-            }))}
-          />
-        )}
-        <ProfileEditor target={target} />
-        <Space wrap>
-          <Typography.Text strong>Sensitivity (Login Pages)</Typography.Text>
-          {levels.map((level) => (
-            <Status
-              key={level}
-              value={level}
-              count={target.subdomains.filter((sub) => sub.loginPage && sub.sensitivity === level).length}
+          </Flex>
+        </div>
+        <Flex vertical gap={16} style={{ paddingTop: 16 }}>
+          <div className="target-enriched-section">
+            <ProfileEditor target={target} />
+            <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
+              <Col xs={24} md={12}>
+                <div className="target-enriched-item">
+                  <span className="target-field-label" style={{ marginBottom: 8 }}>
+                    Sensitivity (Login Pages)
+                  </span>
+                  <Flex wrap="wrap" gap={6}>
+                    {levels.map((level) => (
+                      <Status
+                        key={level}
+                        value={level}
+                        count={
+                          target.subdomains.filter((sub) => sub.loginPage && sub.sensitivity === level).length
+                        }
+                      />
+                    ))}
+                  </Flex>
+                </div>
+              </Col>
+              <Col xs={24} md={12}>
+                <div className="target-enriched-item">
+                  <Flex align="center" justify="space-between" gap={8} style={{ marginBottom: 8 }}>
+                    <span className="target-field-label" style={{ marginBottom: 0 }}>
+                      Technologies (Most Frequent)
+                    </span>
+                    {stack.length > 0 && (
+                      <Button size="small" onClick={() => setTechExpanded(!techExpanded)}>
+                        {techExpanded ? "Collapse \u25b4" : "Show all " + stack.length + " \u25be"}
+                      </Button>
+                    )}
+                  </Flex>
+                  {!stack.length && <Typography.Text type="secondary">None detected</Typography.Text>}
+                  {stack.length > 0 && (
+                    <Flex wrap="wrap" gap={8}>
+                      {stack.slice(0, 3).map((tech) => (
+                        <span className="target-tech-chip" key={tech.name + tech.version}>
+                          <span>{tech.name}</span>
+                          {tech.version && <span className="target-tech-version">v{tech.version}</span>}
+                          <span className="target-tech-count">&times;{tech.count}</span>
+                        </span>
+                      ))}
+                      {stack.length > 3 && !techExpanded && (
+                        <button
+                          type="button"
+                          className="target-tech-more"
+                          onClick={() => setTechExpanded(true)}
+                        >
+                          +{stack.length - 3} more &#9662;
+                        </button>
+                      )}
+                    </Flex>
+                  )}
+                </div>
+              </Col>
+            </Row>
+          </div>
+          {techExpanded && stack.length > 0 && (
+            <ProfileTechnologies
+              stack={stack}
+              categories={categories}
+              onClose={() => setTechExpanded(false)}
             />
-          ))}
-        </Space>
-        <ProfileTechnologies target={target} />
+          )}
+        </Flex>
       </Card>
       <Card title="Audit Results">
         {!targetJobs.length ? (
@@ -1231,53 +1294,61 @@ export function TargetProfile({ domain }: { domain: string }) {
   );
 }
 
-function ProfileTechnologies({ target }: { target: Target }) {
-  const [expanded, setExpanded] = useState(false);
-  const stack = [...target.technologies].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  const categories = unique(stack.map((tech) => tech.category));
+function ProfileTechnologies({
+  stack,
+  categories,
+  onClose,
+}: {
+  stack: Target["technologies"];
+  categories: string[];
+  onClose: () => void;
+}) {
+  const maxCount = stack[0]?.count || 1;
   return (
-    <Flex vertical gap={8}>
-      <Typography.Text strong>Technologies (Most Frequent)</Typography.Text>
-      {!stack.length && <Typography.Text type="secondary">None detected</Typography.Text>}
-      <Space wrap>
-        {stack.slice(0, 3).map((tech) => (
-          <Tag key={tech.name + tech.version}>
-            {tech.name} {tech.version ? "v" + tech.version : ""} &times;{tech.count}
-          </Tag>
-        ))}
-        {stack.length > 3 && !expanded && <Tag>+{stack.length - 3} more</Tag>}
-        {stack.length > 0 && (
-          <Button size="small" onClick={() => setExpanded(!expanded)}>
-            {expanded ? "Collapse" : "Show all " + stack.length}
-          </Button>
-        )}
-      </Space>
-      {expanded && (
-        <>
-          <Typography.Text strong>
-            All Detected Technologies ({stack.length}) &mdash; Grouped by Category ({categories.length})
-          </Typography.Text>
-          {categories.map((category) => (
-            <Card size="small" title={category} key={category}>
-              {stack
-                .filter((item) => item.category === category)
-                .map((item) => (
-                  <Flex vertical key={item.name + item.version}>
-                    <span>
-                      {item.name} {item.version ?? "n/a"} &times;{item.count}
-                    </span>
-                    <Progress
-                      size="small"
-                      showInfo={false}
-                      percent={(100 * item.count) / (stack[0].count || 1)}
-                    />
+    <div className="target-tech-panel">
+      <Flex align="center" justify="space-between" gap={12} style={{ marginBottom: 12 }}>
+        <Typography.Text strong>
+          All Detected Technologies ({stack.length}) &mdash; Grouped by Category ({categories.length})
+        </Typography.Text>
+        <Button size="small" onClick={onClose}>
+          Close &#9652;
+        </Button>
+      </Flex>
+      <div className="target-tech-grid">
+        {categories.map((category) => {
+          const items = stack.filter((item) => item.category === category);
+          return (
+            <div className="target-tech-category" key={category}>
+              <Flex align="center" justify="space-between" gap={8}>
+                <Typography.Text strong style={{ fontSize: 13 }}>
+                  {category}
+                </Typography.Text>
+                <span className="target-tech-category-count">{items.length}</span>
+              </Flex>
+              {items.map((item) => (
+                <div className="target-tech-row" key={item.name + item.version}>
+                  <Flex justify="space-between" align="center" gap={8}>
+                    <Flex align="center" gap={6} wrap="wrap">
+                      <span className="target-tech-name">{item.name}</span>
+                      <span className={item.version ? "target-tech-version" : "target-tech-ver-na"}>
+                        {item.version ?? "n/a"}
+                      </span>
+                    </Flex>
+                    <span className="target-tech-count-pill">&times;{item.count}</span>
                   </Flex>
-                ))}
-            </Card>
-          ))}
-        </>
-      )}
-    </Flex>
+                  <div className="target-tech-bar-track">
+                    <div
+                      className="target-tech-bar-fill"
+                      style={{ width: `${Math.round((100 * item.count) / maxCount)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
