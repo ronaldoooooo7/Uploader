@@ -34,7 +34,7 @@ export function Status({ value, count }: { value: string | null; count?: number 
         <span className="audit-swatch" aria-hidden="true" />
       )}
       {value || "\u2014"}
-      {count !== undefined && " (" + count + ")"}
+      {count !== undefined && ": " + count}
     </Tag>
   );
 }

@@ -1,3 +1,4 @@
+import { EditOutlined } from "@ant-design/icons";
 import { DetailTable } from "./audit-grid";
 import {
   Alert,
@@ -5,12 +6,14 @@ import {
   Avatar,
   Button,
   Checkbox,
+  Col,
   Collapse,
   Flex,
   Form,
   Input,
   InputNumber,
   Modal,
+  Row,
   Select,
   Slider,
   Space,
@@ -321,92 +324,145 @@ export function ProfileEditor({ target }: { target: Target }) {
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<Enrichment>();
   const fields = ["business", "company", "nationality", "language"] as const;
-  if (!isAdmin) return null;
-  if (!open)
-    return (
-      <Button
-        size="small"
-        onClick={() => {
-          setError("");
-          set(true);
-        }}
-      >
-        {target.enriched ? "Edit enrichment" : "Add Enriched Data"}
-      </Button>
-    );
   return (
-    <Form
-      form={form}
-      initialValues={target}
-      layout="vertical"
-      disabled={saving}
-      onFinish={async (values) => {
-        setSaving(true);
-        setError("");
-        try {
-          await editTarget(target.domain, {
-            business: values.business?.trim() || null,
-            company: values.company?.trim() || null,
-            nationality: values.nationality?.trim().toUpperCase() || null,
-            language: values.language?.trim() || null,
-          });
-          set(false);
-        } catch (error) {
-          setError(describeError(error));
-        } finally {
-          setSaving(false);
-        }
-      }}
-    >
-      {error && <Alert type="warning" title={error} />}
-      {(["business", "language"] as const).map((field) => (
-        <datalist key={field} id={suggestionId + field}>
-          {[...new Set(data.targets.flatMap((item) => (item[field] ? [item[field]] : [])))]
-            .sort()
-            .map((value) => (
-              <option key={value} value={value} />
-            ))}
-        </datalist>
-      ))}
-      {fields.map((k) => (
-        <Form.Item key={k} name={k} label={k[0].toUpperCase() + k.slice(1)}>
-          {k === "nationality" ? (
-            <Select
-              allowClear
-              placeholder="Unspecified"
-              showSearch
-              optionFilterProp="label"
-              options={[
-                ...new Set([
-                  ...Array.from({ length: 676 }, (_, index) =>
-                    String.fromCharCode(65 + Math.floor(index / 26), 65 + (index % 26)),
-                  ).filter((code) => countryLabel(code) !== code),
-                  ...(target.nationality ? [target.nationality] : []),
-                ]),
-              ].map((value) => ({ value, label: countryLabel(value) }))}
-            />
-          ) : (
-            <Input
-              maxLength={k === "language" ? 50 : 100}
-              list={k === "business" || k === "language" ? suggestionId + k : undefined}
-            />
-          )}
-        </Form.Item>
-      ))}
-      <Space>
-        <Button type="primary" htmlType="submit" loading={saving}>
-          Save
-        </Button>
-        <Button
-          onClick={() => {
-            form.resetFields();
-            set(false);
+    <div>
+      <Flex align="center" justify="space-between" gap={12} style={{ marginBottom: 12 }}>
+        <span className="target-section-label">Enriched Data</span>
+        {isAdmin && !open && (
+          <Button
+            size="small"
+            icon={<EditOutlined aria-hidden="true" />}
+            onClick={() => {
+              setError("");
+              set(true);
+            }}
+          >
+            {target.enriched ? "Edit" : "Add Enriched Data"}
+          </Button>
+        )}
+      </Flex>
+      {open ? (
+        <Form
+          form={form}
+          initialValues={target}
+          layout="vertical"
+          disabled={saving}
+          onFinish={async (values) => {
+            setSaving(true);
+            setError("");
+            try {
+              await editTarget(target.domain, {
+                business: values.business?.trim() || null,
+                company: values.company?.trim() || null,
+                nationality: values.nationality?.trim().toUpperCase() || null,
+                language: values.language?.trim() || null,
+              });
+              set(false);
+            } catch (error) {
+              setError(describeError(error));
+            } finally {
+              setSaving(false);
+            }
           }}
         >
-          Cancel
-        </Button>
-      </Space>
-    </Form>
+          {error && <Alert type="warning" title={error} style={{ marginBottom: 12 }} />}
+          {(["business", "language"] as const).map((field) => (
+            <datalist key={field} id={suggestionId + field}>
+              {[...new Set(data.targets.flatMap((item) => (item[field] ? [item[field]] : [])))]
+                .sort()
+                .map((value) => (
+                  <option key={value} value={value} />
+                ))}
+            </datalist>
+          ))}
+          <Row gutter={[12, 8]}>
+            {fields.map((k) => (
+              <Col key={k} xs={24} sm={12} md={6}>
+                <Form.Item
+                  key={k}
+                  name={k}
+                  label={k[0].toUpperCase() + k.slice(1)}
+                  style={{ marginBottom: 12 }}
+                >
+                  {k === "nationality" ? (
+                    <Select
+                      allowClear
+                      placeholder="Unspecified"
+                      showSearch
+                      optionFilterProp="label"
+                      options={[
+                        ...new Set([
+                          ...Array.from({ length: 676 }, (_, index) =>
+                            String.fromCharCode(65 + Math.floor(index / 26), 65 + (index % 26)),
+                          ).filter((code) => countryLabel(code) !== code),
+                          ...(target.nationality ? [target.nationality] : []),
+                        ]),
+                      ].map((value) => ({ value, label: countryLabel(value) }))}
+                    />
+                  ) : (
+                    <Input
+                      maxLength={k === "language" ? 50 : 100}
+                      list={k === "business" || k === "language" ? suggestionId + k : undefined}
+                    />
+                  )}
+                </Form.Item>
+              </Col>
+            ))}
+          </Row>
+          <Space>
+            <Button type="primary" htmlType="submit" loading={saving}>
+              Save
+            </Button>
+            <Button
+              onClick={() => {
+                form.resetFields();
+                set(false);
+              }}
+            >
+              Cancel
+            </Button>
+          </Space>
+        </Form>
+      ) : target.enriched ? (
+        <Row gutter={[12, 12]}>
+          {fields.map((k) => (
+            <Col key={k} xs={24} sm={12} md={6}>
+              <div className="target-enriched-item">
+                <span className="target-field-label">{k}</span>
+                <span className="target-field-value">
+                  {k === "nationality" ? (
+                    <NationalityLabel value={target.nationality} />
+                  ) : (
+                    String(target[k as keyof Target] || "\u2014")
+                  )}
+                </span>
+              </div>
+            </Col>
+          ))}
+        </Row>
+      ) : (
+        <Typography.Text type="secondary">
+          Enriched metadata is not available for this domain.
+        </Typography.Text>
+      )}
+    </div>
+  );
+}
+
+function NationalityLabel({ value }: { value: string | null }) {
+  if (!value) return <span>&mdash;</span>;
+  const label = countryLabel(value);
+  const flag =
+    label === value
+      ? ""
+      : String.fromCodePoint(
+          ...[...value.trim().toUpperCase()].map((letter) => 0x1f1e6 + letter.charCodeAt(0) - 65),
+        );
+  return (
+    <span title={label}>
+      {flag && <span aria-hidden="true">{flag} </span>}
+      <Typography.Text code>{value}</Typography.Text>
+    </span>
   );
 }
 

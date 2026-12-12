@@ -109,6 +109,44 @@ def test_target_page_enrichment_filter(monkeypatch):
     assert seen[1]["enrichStatus"] == "failed"
 
 
+def test_target_list_sorts_by_elastic_record_count_and_suffix(monkeypatch, settings):
+    settings.ALLOW_TEST_FIXTURES = False
+    settings.CREDENTIAL_DATA_SOURCE = "elastic"
+    rows = [
+        {"id": 1, "domain": "alpha.example", "enrichStatus": "done", "business": None, "company": None, "nationality": None, "language": None, "subdomains": []},
+        {"id": 2, "domain": "beta.example", "enrichStatus": "done", "business": None, "company": None, "nationality": None, "language": None, "subdomains": []},
+        {"id": 3, "domain": "gamma.example", "enrichStatus": "done", "business": None, "company": None, "nationality": None, "language": None, "subdomains": []},
+    ]
+    calls = []
+
+    def request(method, resource, *, params):
+        calls.append(params.copy())
+        assert "ordering" not in params
+        return {"count": len(rows), "next": None, "previous": None, "results": rows}
+
+    monkeypatch.setattr(engine_tables.engine_client, "request", request)
+    monkeypatch.setattr(
+        "audit_inventory.views.record_counts",
+        lambda domains: {d: {"alpha.example": 5, "beta.example": 50, "gamma.example": 10}[d] for d in domains},
+    )
+    monkeypatch.setattr(
+        "audit_inventory.views.suffixes_for",
+        lambda domains: {d: s for d, s in {"alpha.example": "org", "beta.example": "com"}.items() if d in domains},
+    )
+
+    by_count = get_table(ConsoleTargetList, {"ordering": "-record_count", "page_size": 2, "page": 1})
+    assert [r["domain"] for r in by_count["results"]] == ["beta.example", "gamma.example"]
+    assert [r["recordCount"] for r in by_count["results"]] == [50, 10]
+
+    by_suffix_asc = get_table(ConsoleTargetList, {"ordering": "suffix", "page_size": 3, "page": 1})
+    assert [r["domain"] for r in by_suffix_asc["results"]] == ["beta.example", "alpha.example", "gamma.example"]
+    assert [r["suffix"] for r in by_suffix_asc["results"]] == ["com", "org", ""]
+
+    by_suffix_desc = get_table(ConsoleTargetList, {"ordering": "-suffix", "page_size": 3, "page": 1})
+    assert [r["domain"] for r in by_suffix_desc["results"]] == ["alpha.example", "beta.example", "gamma.example"]
+    assert [r["suffix"] for r in by_suffix_desc["results"]] == ["org", "com", ""]
+
+
 def test_credential_records_table_with_mock_elasticsearch(monkeypatch, settings):
     settings.ALLOW_TEST_FIXTURES = False
     settings.CREDENTIAL_DATA_SOURCE = "elastic"

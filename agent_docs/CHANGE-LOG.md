@@ -4,6 +4,37 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-08 — Target List Record Count & Suffix Sorting + Sensitivity Proposal (D73)
+
+### Changed
+- Enabled live Target List sorting by **Record Count** (`record_count`/`-record_count`) and **Suffix** (`suffix`/`-suffix`) in `ConsoleTargetList` (`backend/audit_inventory/views.py`) using Elasticsearch (`record_counts` and `suffixes_for` in batched calls, without forwarding those keys to Engine), and enabled **Record Count** and **Suffix** column sorters in `TargetList` (`frontend/src/features/audit/audit-tables.tsx`).
+- Kept **Sensitivity** (`sensitivity_score`) sorting gated to `sample` mode until Engine implements it, and documented the required Engine contract in `agent_docs/engine-sensitivity-sorting-proposal.md`.
+- Recorded decision `D73` in `agent_docs/PROJECT.md` (updating `D72`).
+
+### Tests
+- Backend: `pytest tests/unit/test_engine_audit_tables.py tests/unit/test_audit_console.py -q` — **14 passed**.
+- Frontend: `npm run check` (`tsc --noEmit`, `eslint .`, `prettier --check .`, `vitest run`) — **22 test files, 105 tests passed**; `npm run build` passed (`1.15s`).
+
+### Next
+- Share `agent_docs/engine-sensitivity-sorting-proposal.md` with the Engine team to enable live Sensitivity sorting.
+- Owner to review Target List sorting and Target Profile UI, and approve commit/merge/push.
+
+## 2026-12-08 — Target Profile First Card UI/UX Redesign
+
+### Changed
+- Redesigned the first card of `TargetProfile` (`frontend/src/features/audit/audit-tables.tsx`), `ProfileEditor` (`frontend/src/features/audit/audit-dialogs.tsx`), `Status` count formatting (`frontend/src/features/audit/audit-grid.tsx`), and `ProfileTechnologies` to match the flat reference layout:
+  - Top header row with monospace `domain`, `.suffix` pill, audit status and `Enriched`/`Unenriched` badges on the left, and the bordered **TOTAL CREDENTIAL RECORDS** KPI box (`Detail` external-link button) + `Queue for Audit` on the right, separated by a horizontal divider.
+  - Darker **ENRICHED DATA** container (`.target-enriched-section`) holding `<EditOutlined /> Edit` / `Add Enriched Data`, individual white cards (`.target-enriched-item`) for **BUSINESS / COMPANY / NATIONALITY / LANGUAGE**, plus matching white cards in the next row for **SENSITIVITY (LOGIN PAGES)** (`Label: count` pills) and **TECHNOLOGIES (MOST FREQUENT)** (chips with version pill + `×count`, clickable `+N more ▾`, and `Show all N ▾` / `Collapse ▴`).
+  - Full-width **All Detected Technologies (N) — Grouped by Category (M)** panel (`.target-tech-panel`) with `Close ▴` button and responsive category grid (`.target-tech-grid`) showing per-tech version/`n/a` pills, `×count` pills, and frequency bars.
+- Added `.target-hero-*`, `.target-records-*`, `.target-detail-btn`, `.target-section-label`, `.target-enriched-*`, `.target-field-*`, and `.target-tech-*` styles in `frontend/src/components/ui/app-styles.css`.
+- Added unit tests in `frontend/src/features/audit/target-profile-card.test.tsx`.
+
+### Tests
+- Frontend: `npm run check` (`tsc --noEmit`, `eslint .`, `prettier --check .`, `vitest run`) — **22 test files, 104 tests passed**; `npm run build` passed (`1.45s`).
+
+### Next
+- Owner to review the Target Profile UI and approve commit/merge/push.
+
 ## 2026-12-08 — Target List filters, compact counts and sidebar (D71)
 
 ### Added / Changed
