@@ -20,7 +20,7 @@ FIELDS = {
     "username": "username.keyword",
     "password": "password.keyword",
     "sensitivity": "sensitivity.keyword",
-    "status": "status.keyword",
+    "status": "bruteforce_status",
     "suffix": "suffix.keyword",
     "discoveredAt": "created_at",
     "created_at": "created_at",

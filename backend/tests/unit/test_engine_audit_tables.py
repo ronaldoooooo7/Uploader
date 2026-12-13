@@ -162,7 +162,7 @@ def test_credential_records_table_with_mock_elasticsearch(monkeypatch, settings)
                 "domain": "fixture.example", "subdomain": "portal.fixture.example",
                 "url": "https://portal.fixture.example/login?test=1",
                 "username": "unit-test-user", "password": "synthetic-test-value",
-                "sensitivity": "medium", "status": "untried", "created_at": "2026-11-25T00:00:00Z",
+                "sensitivity": "medium", "bruteforce_status": "uncheck", "created_at": "2026-11-25T00:00:00Z",
             },
         }]}}
 
@@ -172,7 +172,7 @@ def test_credential_records_table_with_mock_elasticsearch(monkeypatch, settings)
     assert page["source"] == "elastic" and page["count"] == 2
     assert row["url"] == "https://portal.fixture.example/login"
     assert (row["username"], row["password"], row["status"]) == (
-        "unit-test-user", "synthetic-test-value", "untried",
+        "unit-test-user", "synthetic-test-value", "uncheck",
     )
 
 

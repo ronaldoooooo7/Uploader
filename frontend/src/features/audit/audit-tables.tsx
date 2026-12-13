@@ -380,7 +380,6 @@ export function RecordList() {
   const [p, setParams] = useSearchParams();
   const enrichedKeys = ["business", "company", "nationality", "language"] as const;
   const remote = useAuditRecords(p, true, source);
-  const status = p.get("status") || "all";
   return (
     <>
       {remote.isError && (
@@ -443,31 +442,11 @@ export function RecordList() {
         filters={(draft) => (
           <>
             <FilterSelect label="Target" name="target" values={targets.map((t) => t.domain)} />
-            <Segmented
-              className="audit-stages"
-              aria-label="Credential status"
-              value={status}
-              options={[
-                "all",
-                "untried",
-                "checked",
-                "unchecked",
-                "valid",
-                "invalid",
-                ...(source === "elastic" ? ["unknown"] : []),
-              ].map((value) => ({
-                value,
-                label: value.charAt(0).toUpperCase() + value.slice(1),
-              }))}
-              onChange={(value) =>
-                setParams((previous) => {
-                  const next = new URLSearchParams(previous);
-                  if (value === "all") next.delete("status");
-                  else next.set("status", value);
-                  next.delete("page");
-                  return next;
-                })
-              }
+            <FilterSelect
+              label="Audit status"
+              name="status"
+              values={["all", "valid", "invalid", "unchecked"]}
+              formatOption={(value) => (value === "all" ? "All" : value.charAt(0).toUpperCase() + value.slice(1))}
             />
             <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />
             {source === "sample" && (
