@@ -32,12 +32,14 @@ const target: Target = {
       loginPage: "https://www.example.com/login",
       sensitivity: "Medium",
       technologies: [],
+      recordCount: 5,
     },
     {
       subdomain: "api.example.com",
       loginPage: "https://api.example.com/sso",
       sensitivity: "Low",
       technologies: [],
+      recordCount: 3,
     },
   ],
   technologies: [
@@ -117,23 +119,97 @@ describe("Target List modal updates", () => {
     );
     expect(screen.getByText("Inherited P7")).toBeInTheDocument();
     const wwwChild = () =>
-      screen.queryByRole("checkbox", { name: /www\.example\.com \(0 rec\)/, hidden: true });
+      screen.queryByRole("checkbox", { name: /www\.example\.com \(5 rec\)/, hidden: true });
     expect(wwwChild()).toBeInTheDocument();
 
-    // Collapse the domain, then expand it again.
+    // Collapse the domain, then search and confirm it auto-expands to reveal matches.
     const header = document.querySelector(".ant-collapse-header")!;
     expect(header).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(header);
     expect(header).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(header);
-    expect(header).toHaveAttribute("aria-expanded", "true");
 
-    // Search narrows the visible subdomains.
+    // Search narrows the visible subdomains and expands collapsed matching domains.
     fireEvent.change(screen.getByLabelText("Search targets, subdomains or login pages"), {
       target: { value: "api" },
     });
+    expect(header).toHaveAttribute("aria-expanded", "true");
     expect(wwwChild()).toBeNull();
-    expect(screen.getByRole("checkbox", { name: /api\.example\.com \(0 rec\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /api\.example\.com \(3 rec\)/ })).toBeInTheDocument();
+  });
+
+  it("prevents selecting 0-record subdomains and supports multi-token & scoped search actions", () => {
+    const withZeroAndShortSubdomain: Target[] = [
+      {
+        ...target,
+        subdomains: [
+          ...target.subdomains,
+          {
+            subdomain: "zero",
+            loginPage: "https://zero.example.com/login",
+            sensitivity: "Low",
+            technologies: [],
+            recordCount: 0,
+          },
+        ],
+      },
+      {
+        ...target,
+        domain: "cedar.test",
+        subdomains: [
+          {
+            subdomain: "portal",
+            loginPage: "https://sso.partner.net/auth",
+            sensitivity: "Low",
+            technologies: [],
+            recordCount: 4,
+          },
+        ],
+      },
+      {
+        ...target,
+        domain: "empty-records.test",
+        subdomains: [
+          {
+            subdomain: "none",
+            loginPage: "https://none.empty-records.test/login",
+            sensitivity: "Low",
+            technologies: [],
+            recordCount: 0,
+          },
+        ],
+      },
+    ];
+
+    renderWithProviders(<QueueDialog targets={withZeroAndShortSubdomain} label="Send to Audit" />);
+    fireEvent.click(screen.getByRole("button", { name: "Send to Audit" }));
+
+    const zeroBox = screen.getByRole("checkbox", { name: /zero \(0 rec\)/ });
+    const emptyDomainBox = screen.getByRole("checkbox", { name: /empty-records\.test \(0\/1 subdomains\)/ });
+    expect(zeroBox).toBeDisabled();
+    expect(zeroBox).not.toBeChecked();
+    expect(emptyDomainBox).toBeDisabled();
+    expect(emptyDomainBox).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /Confirm & Enqueue 3 Subdomains/ })).toBeInTheDocument();
+
+    // Select all never selects 0-record subdomains.
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+    expect(zeroBox).not.toBeChecked();
+
+    // Searching by synthetic full hostname (subdomain.domain) matches even with external SSO URL.
+    const searchInput = screen.getByLabelText("Search targets, subdomains or login pages");
+    fireEvent.change(searchInput, { target: { value: "portal.cedar.test" } });
+    expect(screen.getByRole("checkbox", { name: /portal \(4 rec\)/ })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /www\.example\.com/ })).toBeNull();
+
+    // Unselect all while filtered unselects only the visible match (portal), keeping www/api checked.
+    fireEvent.click(screen.getByRole("button", { name: "Unselect all" }));
+    expect(screen.getByRole("checkbox", { name: /portal \(4 rec\)/ })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /Confirm & Enqueue 2 Subdomains/ })).toBeInTheDocument();
+
+    // Multi-word search ("example api") narrows to matching subdomain.
+    fireEvent.change(searchInput, { target: { value: "example api" } });
+    expect(screen.getByRole("checkbox", { name: /api\.example\.com \(3 rec\)/ })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /www\.example\.com/ })).toBeNull();
   });
 
   it("cascades parent priority and status changes to children and submits per-entry values", async () => {

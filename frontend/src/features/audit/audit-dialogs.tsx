@@ -70,7 +70,21 @@ export function QueueDialog({
       ),
     }))
     .filter((t) => !hostname || t.pages.length);
-  const names = groups.flatMap((t) => t.pages.map((p) => p.loginPage));
+  const snapshotPageRecordCount = (domain: string, pageUrl: string | null) =>
+    pageUrl
+      ? data.targets.find((t) => t.domain === domain)?.subdomains.find((s) => s.loginPage === pageUrl)
+          ?.recordCount
+      : undefined;
+  const recordCount = (domain: string, page: { loginPage: string | null; recordCount?: number | null }) =>
+    page.recordCount ??
+    snapshotPageRecordCount(domain, page.loginPage) ??
+    data.records.filter((item) => item.target === domain && item.url === page.loginPage).length;
+  const isPageSelectable = (domain: string, page: { loginPage: string; recordCount?: number | null }) =>
+    recordCount(domain, page) > 0;
+  const selectableNames = groups.flatMap((t) =>
+    t.pages.filter((p) => isPageSelectable(t.domain, p)).map((p) => p.loginPage),
+  );
+  const selectableSet = new Set(selectableNames);
   const [checked, setChecked] = useState<string[]>([]);
   const [fallbackStatuses, setFallbackStatuses] = useState<string[]>(["uncheck"]);
   const [domainStatuses, setDomainStatuses] = useState<Record<string, string[]>>({});
@@ -90,29 +104,39 @@ export function QueueDialog({
       );
     return jobs[0]?.priority ?? null;
   };
-  const term = search.trim().toLowerCase();
-  const visibleGroups = term
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matchesPage = (domain: string, page: { subdomain: string; loginPage: string }) => {
+    const fullSubdomain =
+      page.subdomain && domain && !page.subdomain.includes(".")
+        ? `${page.subdomain}.${domain}`
+        : page.subdomain;
+    const haystack = [domain, page.subdomain, fullSubdomain, page.loginPage].join(" ").toLowerCase();
+    return terms.every((part) => haystack.includes(part));
+  };
+  const visibleGroups = terms.length
     ? groups
         .map((group) => ({
           ...group,
-          pages: group.pages.filter((page) =>
-            [group.domain, page.subdomain, page.loginPage].join(" ").toLowerCase().includes(term),
-          ),
+          pages: group.pages.filter((page) => matchesPage(group.domain, page)),
         }))
-        .filter((group) => group.pages.length)
+        .filter(
+          (group) => group.pages.length || terms.every((part) => group.domain.toLowerCase().includes(part)),
+        )
     : groups;
-  function toggle(names: string[], enabled: boolean) {
+  const visibleSelectableNames = visibleGroups.flatMap((t) =>
+    t.pages.filter((p) => isPageSelectable(t.domain, p)).map((p) => p.loginPage),
+  );
+  function toggle(pageUrls: string[], enabled: boolean) {
+    const eligible = enabled ? pageUrls.filter((url) => selectableSet.has(url)) : pageUrls;
     setChecked((prev) =>
-      enabled ? [...new Set([...prev, ...names])] : prev.filter((n) => !names.includes(n)),
+      enabled ? [...new Set([...prev, ...eligible])] : prev.filter((n) => !eligible.includes(n)),
     );
   }
-  const recordCount = (page: { loginPage: string | null; recordCount?: number | null }) =>
-    page.recordCount ?? 0;
   const selectedRecords = groups.reduce(
     (total, group) =>
       total +
       group.pages.reduce(
-        (count, page) => count + (checked.includes(page.loginPage) ? recordCount(page) : 0),
+        (count, page) => count + (checked.includes(page.loginPage) ? recordCount(group.domain, page) : 0),
         0,
       ),
     0,
@@ -207,10 +231,10 @@ export function QueueDialog({
   return (
     <>
       <Button
-        disabled={!targets.length || Boolean(hostname && !names.length)}
+        disabled={!targets.length || Boolean(hostname && !groups.some((g) => g.pages.length))}
         size={hostname ? "small" : "middle"}
         onClick={() => {
-          setChecked(names);
+          setChecked(selectableNames);
           const inherited: Record<string, number> = {};
           for (const group of groups) {
             const priority = auditPriority(group.domain);
@@ -337,10 +361,23 @@ export function QueueDialog({
             &middot; {selectedRecords} records)
           </Typography.Text>
           <Space wrap>
-            <Button size="small" onClick={() => setChecked(names)}>
+            <Button
+              size="small"
+              disabled={!visibleSelectableNames.length}
+              onClick={() =>
+                terms.length ? toggle(visibleSelectableNames, true) : setChecked(selectableNames)
+              }
+            >
               Select all
             </Button>
-            <Button size="small" onClick={() => setChecked([])}>
+            <Button
+              size="small"
+              disabled={
+                !checked.length ||
+                (terms.length > 0 && !visibleSelectableNames.some((n) => checked.includes(n)))
+              }
+              onClick={() => (terms.length ? toggle(visibleSelectableNames, false) : setChecked([]))}
+            >
               Unselect all
             </Button>
           </Space>
@@ -348,7 +385,14 @@ export function QueueDialog({
             aria-label="Search targets, subdomains or login pages"
             placeholder="Search targets, subdomains or login pages"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setCollapsed([]);
+            }}
+            onSearch={(value) => {
+              setSearch(value);
+              setCollapsed([]);
+            }}
             allowClear
           />
           {!visibleGroups.length && (
@@ -361,87 +405,99 @@ export function QueueDialog({
                 .filter((domain) => !collapsed.includes(domain))}
               onChange={(keys) => {
                 const active = Array.isArray(keys) ? keys : [keys];
-                setCollapsed(
-                  visibleGroups.map((group) => group.domain).filter((domain) => !active.includes(domain)),
-                );
+                const visibleDomains = new Set(visibleGroups.map((group) => group.domain));
+                setCollapsed((prev) => [
+                  ...prev.filter((domain) => !visibleDomains.has(domain)),
+                  ...visibleGroups.map((group) => group.domain).filter((domain) => !active.includes(domain)),
+                ]);
               }}
-              items={visibleGroups.map((t) => ({
-                key: t.domain,
-                label: (
-                  <Flex gap={8} align="center" wrap="wrap">
-                    <span onClick={(event) => event.stopPropagation()}>
-                      <Checkbox
-                        disabled={!t.pages.length}
-                        checked={t.pages.length > 0 && t.pages.every((s) => checked.includes(s.loginPage))}
-                        indeterminate={
-                          t.pages.some((s) => checked.includes(s.loginPage)) &&
-                          !t.pages.every((s) => checked.includes(s.loginPage))
-                        }
-                        onChange={(e) =>
-                          toggle(
-                            t.pages.map((s) => s.loginPage),
-                            e.target.checked,
-                          )
-                        }
-                      >
-                        {t.domain} ({t.pages.filter((s) => checked.includes(s.loginPage)).length}/
-                        {t.pages.length} subdomains)
-                      </Checkbox>
-                    </span>
-                    {priorities[t.domain] != null && auditPriority(t.domain) === priorities[t.domain] && (
-                      <Tag color="blue">Inherited P{priorities[t.domain]}</Tag>
-                    )}
-                    {statusPicker(
-                      t.domain,
-                      effectiveStatuses(t.domain),
-                      (vals) => updateDomainStatuses(t.domain, vals),
-                      !t.pages.some((s) => checked.includes(s.loginPage)),
-                    )}
-                    <span onClick={(event) => event.stopPropagation()}>
-                      {priorityInput(
+              items={visibleGroups.map((t) => {
+                const selectablePages = t.pages.filter((s) => isPageSelectable(t.domain, s));
+                return {
+                  key: t.domain,
+                  label: (
+                    <Flex gap={8} align="center" wrap="wrap">
+                      <span onClick={(event) => event.stopPropagation()}>
+                        <Checkbox
+                          disabled={!selectablePages.length}
+                          checked={
+                            selectablePages.length > 0 &&
+                            selectablePages.every((s) => checked.includes(s.loginPage))
+                          }
+                          indeterminate={
+                            selectablePages.some((s) => checked.includes(s.loginPage)) &&
+                            !selectablePages.every((s) => checked.includes(s.loginPage))
+                          }
+                          onChange={(e) =>
+                            toggle(
+                              selectablePages.map((s) => s.loginPage),
+                              e.target.checked,
+                            )
+                          }
+                        >
+                          {t.domain} ({t.pages.filter((s) => checked.includes(s.loginPage)).length}/
+                          {t.pages.length} subdomains)
+                        </Checkbox>
+                      </span>
+                      {priorities[t.domain] != null && auditPriority(t.domain) === priorities[t.domain] && (
+                        <Tag color="blue">Inherited P{priorities[t.domain]}</Tag>
+                      )}
+                      {statusPicker(
                         t.domain,
-                        effectivePriority(t.domain),
-                        (v) => updateDomainPriority(t.domain, v),
+                        effectiveStatuses(t.domain),
+                        (vals) => updateDomainStatuses(t.domain, vals),
                         !t.pages.some((s) => checked.includes(s.loginPage)),
                       )}
-                    </span>
-                  </Flex>
-                ),
-                children: (
-                  <Flex vertical gap={8} className="audit-queue-children">
-                    {!t.pages.length && <Typography.Text type="secondary">No login pages</Typography.Text>}
-                    {t.pages.map((s) => (
-                      <Flex
-                        className="audit-queue-child"
-                        wrap="wrap"
-                        align="center"
-                        key={s.loginPage}
-                        gap={8}
-                      >
-                        <Checkbox
-                          checked={checked.includes(s.loginPage)}
-                          onChange={(e) => toggle([s.loginPage], e.target.checked)}
-                        >
-                          {s.subdomain} ({recordCount(s)} rec)
-                        </Checkbox>
-                        <span>{s.loginPage}</span>
-                        {statusPicker(
-                          s.subdomain + " (" + s.loginPage + ")",
-                          effectiveStatuses(t.domain, s.loginPage),
-                          (vals) => updateSubdomainStatuses(s.loginPage, vals),
-                          !checked.includes(s.loginPage),
-                        )}
+                      <span onClick={(event) => event.stopPropagation()}>
                         {priorityInput(
-                          s.subdomain + " (" + s.loginPage + ")",
-                          effectivePriority(t.domain, s.loginPage),
-                          (v) => updateSubdomainPriority(s.loginPage, v),
-                          !checked.includes(s.loginPage),
+                          t.domain,
+                          effectivePriority(t.domain),
+                          (v) => updateDomainPriority(t.domain, v),
+                          !t.pages.some((s) => checked.includes(s.loginPage)),
                         )}
-                      </Flex>
-                    ))}
-                  </Flex>
-                ),
-              }))}
+                      </span>
+                    </Flex>
+                  ),
+                  children: (
+                    <Flex vertical gap={8} className="audit-queue-children">
+                      {!t.pages.length && <Typography.Text type="secondary">No login pages</Typography.Text>}
+                      {t.pages.map((s) => {
+                        const pageCount = recordCount(t.domain, s);
+                        return (
+                          <Flex
+                            className="audit-queue-child"
+                            wrap="wrap"
+                            align="center"
+                            key={s.loginPage}
+                            gap={8}
+                          >
+                            <Checkbox
+                              disabled={pageCount <= 0}
+                              checked={checked.includes(s.loginPage)}
+                              onChange={(e) => toggle([s.loginPage], e.target.checked)}
+                            >
+                              {s.subdomain} ({pageCount} rec)
+                            </Checkbox>
+                            <span>{s.loginPage}</span>
+                            {statusPicker(
+                              s.subdomain + " (" + s.loginPage + ")",
+                              effectiveStatuses(t.domain, s.loginPage),
+                              (vals) => updateSubdomainStatuses(s.loginPage, vals),
+                              !checked.includes(s.loginPage),
+                            )}
+                            {priorityInput(
+                              s.subdomain + " (" + s.loginPage + ")",
+                              effectivePriority(t.domain, s.loginPage),
+                              (v) => updateSubdomainPriority(s.loginPage, v),
+                              !checked.includes(s.loginPage),
+                            )}
+                          </Flex>
+                        );
+                      })}
+                    </Flex>
+                  ),
+                };
+              })}
             />
           </Flex>
         </Flex>

@@ -22,6 +22,7 @@ from .elastic_metadata import (
     metadata_summary,
     read_metadata,
     record_counts,
+    subdomain_record_counts,
     suffixes_for,
     total_records,
 )
@@ -167,16 +168,31 @@ def credential_source():
 def attach_login_page_counts(targets):
     """Add a per-login-page ``recordCount`` to each subdomain, from Elasticsearch.
 
-    The Queue dialog shows the real number of credential records behind each login
-    page; without this the count is always 0 because the snapshot's ``records`` list
-    is intentionally empty in live mode.
+    Checks exact login-page URL counts first, then falls back to ``(domain,
+    subdomain)`` counts when the URL count is 0 (for example when stored
+    Elasticsearch URLs include query strings or vary slightly from ``loginUrl``).
     """
     urls = [page["loginPage"] for target in targets for page in target.get("subdomains", [])
             if page.get("loginPage")]
-    counts = login_page_record_counts(urls)
+    url_counts = login_page_record_counts(urls)
+    missing_pairs = [
+        (target.get("domain"), page.get("subdomain"))
+        for target in targets
+        for page in target.get("subdomains", [])
+        if page.get("loginPage") and not url_counts.get(page["loginPage"])
+    ]
+    pair_counts = subdomain_record_counts(missing_pairs) if missing_pairs else {}
     for target in targets:
+        domain = target.get("domain")
         for page in target.get("subdomains", []):
-            page["recordCount"] = counts.get(page.get("loginPage"), 0) if page.get("loginPage") else 0
+            login_page = page.get("loginPage")
+            if not login_page:
+                page["recordCount"] = 0
+                continue
+            count = url_counts.get(login_page, 0)
+            if not count and domain and page.get("subdomain"):
+                count = pair_counts.get((domain, page["subdomain"]), 0)
+            page["recordCount"] = count
 
 
 class ConsoleSnapshot(APIView):
@@ -413,6 +429,10 @@ class TargetProfileView(generics.RetrieveAPIView):
                 count = record_counts([domain]).get(domain)
             except ElasticError:
                 count = None
+            try:
+                attach_login_page_counts([target])
+            except ElasticError:
+                pass
         return Response({"target": {**target, "recordCount": count}, "audits": audits})
 
 
@@ -527,11 +547,13 @@ class ConsoleTargetList(TargetList):
                     all_rows.sort(key=lambda r: (-(r.get("recordCount") or 0) if descending else (r.get("recordCount") or 0), r["domain"]))
                     page = self.paginate_queryset(all_rows)
                     self._add_suffixes(page)
+                    self._add_login_page_counts(page)
                 else:
                     self._add_suffixes(all_rows)
                     all_rows = self._sort_by_suffix(all_rows, descending=descending, get_suffix=lambda r: r.get("suffix") or "", get_domain=lambda r: r["domain"])
                     page = self.paginate_queryset(all_rows)
                     self._add_record_counts(page)
+                    self._add_login_page_counts(page)
                 response = self.get_paginated_response(page)
                 response.data["source"] = credential_source()
                 response.data["elapsedMs"] = round((perf_counter() - started) * 1000)
@@ -541,6 +563,7 @@ class ConsoleTargetList(TargetList):
             )
             self._add_record_counts(page["results"])
             self._add_suffixes(page["results"])
+            self._add_login_page_counts(page["results"])
             previous, next_url = _engine_page_links(request, page)
             return Response({
                 "count": page["count"], "results": page["results"], "previous": previous,
@@ -632,6 +655,15 @@ class ConsoleTargetList(TargetList):
         suffixes = cls._safe_elastic_map([row["domain"] for row in rows], suffixes_for) if rows else {}
         for row in rows:
             row["suffix"] = suffixes.get(row["domain"], "")
+
+    @staticmethod
+    def _add_login_page_counts(rows):
+        if not rows:
+            return
+        try:
+            attach_login_page_counts(rows)
+        except ElasticError:
+            pass
 
 
 class AuditOutcomeOrdering(OrderingFilter):

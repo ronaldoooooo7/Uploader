@@ -195,3 +195,57 @@ def test_offline_technology_table_with_mock_engine(engine_catalog, settings):
     assert filtered["results"] == [
         {"id": 10, "pattern": "/test-login", "technology": "Fixture Portal", "sensitivity": "high"},
     ]
+
+
+def test_target_list_attaches_per_login_page_record_counts_with_subdomain_fallback(monkeypatch, settings):
+    settings.ALLOW_TEST_FIXTURES = False
+    settings.CREDENTIAL_DATA_SOURCE = "elastic"
+    settings.CREDENTIAL_ELASTIC_INDEX = "test-credential-records"
+    rows = [{
+        "id": 1,
+        "domain": "cedar.test",
+        "enrichStatus": "done",
+        "business": None,
+        "company": None,
+        "nationality": None,
+        "language": None,
+        "subdomains": [
+            {"id": 1, "subdomain": "www", "loginUrl": "https://www.cedar.test/login", "technologies": []},
+            {"id": 2, "subdomain": "portal", "loginUrl": "https://portal.cedar.test/login", "technologies": []},
+        ],
+    }]
+
+    monkeypatch.setattr(
+        engine_tables.engine_client,
+        "request",
+        lambda method, resource, *, params: {"count": 1, "page": 1, "next": None, "previous": None, "results": rows},
+    )
+
+    seen_bodies = []
+
+    def search(config, method, path, body):
+        seen_bodies.append(body)
+        aggs = body.get("aggs") or {}
+        if "targets" in aggs:
+            return {"aggregations": {"targets": {"buckets": {"cedar.test": {"doc_count": 9}}}}}
+        if "domains" in aggs:
+            return {"aggregations": {"domains": {"buckets": {"cedar.test": {"suffix": {"buckets": [{"key": "test"}]}}}}}}
+        if "urls" in aggs:
+            # Exact URL matches www=4, while portal has 0 (e.g. Elastic stored URL has query params).
+            return {"aggregations": {"urls": {"buckets": {
+                "https://www.cedar.test/login": {"doc_count": 4},
+                "https://portal.cedar.test/login": {"doc_count": 0},
+            }}}}
+        if "subdomains" in aggs:
+            assert "cedar.test::portal.cedar.test" in aggs["subdomains"]["filters"]["filters"]
+            return {"aggregations": {"subdomains": {"buckets": {"cedar.test::portal.cedar.test": {"doc_count": 5}}}}}
+        raise AssertionError(f"Unexpected agg: {body}")
+
+    monkeypatch.setattr("audit_inventory.elastic_metadata.request", search)
+    page = get_table(ConsoleTargetList, {"page_size": 10})
+    subdomains = page["results"][0]["subdomains"]
+    assert [(s["subdomain"], s["recordCount"]) for s in subdomains] == [("www.cedar.test", 4), ("portal.cedar.test", 5)]
+    url_query = next(b for b in seen_bodies if "urls" in (b.get("aggs") or {}))
+    www_filter = url_query["aggs"]["urls"]["filters"]["filters"]["https://www.cedar.test/login"]
+    assert {"terms": {"url": ["https://www.cedar.test/login"]}} in www_filter["bool"]["should"]
+    assert {"terms": {"url.keyword": ["https://www.cedar.test/login"]}} in www_filter["bool"]["should"]
