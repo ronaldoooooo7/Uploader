@@ -17,7 +17,14 @@ from rest_framework.views import APIView
 from core.exceptions import ApiError
 from core.openapi import error
 from elastic.client import ElasticError
-from .elastic_metadata import metadata_summary, read_metadata, record_counts, suffixes_for, total_records
+from .elastic_metadata import (
+    login_page_record_counts,
+    metadata_summary,
+    read_metadata,
+    record_counts,
+    suffixes_for,
+    total_records,
+)
 from .engine_profile import get_profile
 from . import engine_tables
 from .models import AuditOutcome, LoginPage, SampleRecord, Subdomain, SubdomainComment, Target
@@ -157,6 +164,21 @@ def credential_source():
     return source
 
 
+def attach_login_page_counts(targets):
+    """Add a per-login-page ``recordCount`` to each subdomain, from Elasticsearch.
+
+    The Queue dialog shows the real number of credential records behind each login
+    page; without this the count is always 0 because the snapshot's ``records`` list
+    is intentionally empty in live mode.
+    """
+    urls = [page["loginPage"] for target in targets for page in target.get("subdomains", [])
+            if page.get("loginPage")]
+    counts = login_page_record_counts(urls)
+    for target in targets:
+        for page in target.get("subdomains", []):
+            page["recordCount"] = counts.get(page.get("loginPage"), 0) if page.get("loginPage") else 0
+
+
 class ConsoleSnapshot(APIView):
     """Bounded bootstrap for the console. The records list has a separate paginated endpoint."""
 
@@ -179,8 +201,13 @@ class ConsoleSnapshot(APIView):
                 count = total_records()
             except ElasticError:
                 count = None
+            targets = target_page["results"]
+            try:
+                attach_login_page_counts(targets)
+            except ElasticError:
+                pass
             response = Response({
-                "source": source, "targets": target_page["results"], "audits": audit_page["results"],
+                "source": source, "targets": targets, "audits": audit_page["results"],
                 "records": [], "comments": {},
                 "counts": {"targets": target_page["count"], "records": count, "jobs": audit_page["count"],
                            "stages": audit_page["stages"]},

@@ -100,14 +100,13 @@ export function QueueDialog({
       enabled ? [...new Set([...prev, ...names])] : prev.filter((n) => !names.includes(n)),
     );
   }
-  const recordCount = (domain: string, url: string) =>
-    data.records.filter((item) => item.target === domain && item.url === url).length;
+  const recordCount = (page: { loginPage: string | null; recordCount?: number | null }) =>
+    page.recordCount ?? 0;
   const selectedRecords = groups.reduce(
     (total, group) =>
       total +
       group.pages.reduce(
-        (count, page) =>
-          count + (checked.includes(page.loginPage) ? recordCount(group.domain, page.loginPage) : 0),
+        (count, page) => count + (checked.includes(page.loginPage) ? recordCount(page) : 0),
         0,
       ),
     0,
@@ -122,8 +121,7 @@ export function QueueDialog({
       min={0}
       max={10}
       precision={0}
-      placeholder="Inherit"
-      value={priorities[key]}
+      value={priorities[key] ?? fallback}
       onChange={(v) => setPriorities({ ...priorities, [key]: v })}
     />
   );
@@ -288,7 +286,7 @@ export function QueueDialog({
                           checked={checked.includes(s.loginPage)}
                           onChange={(e) => toggle([s.loginPage], e.target.checked)}
                         >
-                          {s.subdomain} ({recordCount(t.domain, s.loginPage)} rec)
+                          {s.subdomain} ({recordCount(s)} rec)
                         </Checkbox>
                         <span>{s.loginPage}</span>
                         <Tag>

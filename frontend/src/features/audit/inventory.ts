@@ -5,6 +5,8 @@ export type Subdomain = {
   sensitivity: string | null;
   technologies: Tech[];
   technology?: string;
+  /** Records behind this login page (live Elastic mode); null/undefined until loaded. */
+  recordCount?: number | null;
 };
 
 const countryNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });

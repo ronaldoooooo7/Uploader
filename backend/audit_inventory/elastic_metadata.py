@@ -200,6 +200,27 @@ def record_counts(domains):
         raise ElasticError("Unexpected target count response from Elasticsearch.") from exc
 
 
+def login_page_record_counts(urls):
+    """Per-login-page record counts from Elasticsearch, keyed by the stored URL.
+
+    Used by the audit Queue dialog to show the real number of credential records
+    behind each login page instead of always 0.
+    """
+    values = list(dict.fromkeys(url for url in urls if url))[:1000]
+    if not values:
+        return {}
+    payload = metadata_search({
+        "size": 0, "_source": False, "track_total_hits": False, "timeout": "3s",
+        "query": {"terms": {"url.keyword": values}},
+        "aggs": {"urls": {"terms": {"field": "url.keyword", "size": len(values)}}},
+    })
+    try:
+        buckets = payload["aggregations"]["urls"]["buckets"]
+        return {str(bucket["key"]): int(bucket["doc_count"]) for bucket in buckets}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ElasticError("Unexpected login-page count response from Elasticsearch.") from exc
+
+
 def suffixes_for(domains):
     """Most frequent stored suffix per domain, for enriching Target List rows."""
     values = list(dict.fromkeys(domains))[:1000]
