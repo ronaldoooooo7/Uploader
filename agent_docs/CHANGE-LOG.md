@@ -4,6 +4,20 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-13 — Audit Queue dialog: fallback priority value + real per-login-page record counts
+
+### Fixed
+- **Queue dialog priority fields no longer show "Inherit".** Each subdomain/login-page priority `InputNumber` now displays the current **Fallback Queue Priority** value when no explicit priority is set (`value={priorities[key] ?? fallback}`), instead of the "Inherit" placeholder. Submitting still uses `priorities[loginPage] ?? priorities[domain] ?? fallback`, so behaviour is unchanged — only the displayed number now matches the effective priority.
+- **Per-subdomain record counts are real in live (Elastic) mode.** They were always `0 rec` because `QueueDialog` counted from the snapshot's `records` array, which `ConsoleSnapshot` intentionally returns empty in live mode. Added `login_page_record_counts(urls)` in `backend/audit_inventory/elastic_metadata.py` (terms agg on `url.keyword`), wired into `ConsoleSnapshot` via `attach_login_page_counts(targets)` (best-effort: ES failure leaves counts at 0). Each subdomain now carries `recordCount`; `Subdomain` type and `QueueDialog` use it.
+
+### Tests
+- `npx tsc --noEmit` clean; `vitest run src/features/audit/` 12/12 pass (incl. modal priority/record-count test); backend `pytest tests/unit/` 310/310 pass.
+- `attach_login_page_counts` verified against live ES on 192.168.223.6: `http://discord.com/login` → 8, `http://accounts.google.com` → 10, unknown URL → 0.
+
+### Next
+- Page `/audit-management/records` still depends on Engine (`ENGINE_BASE_URL`) being reachable for targets/audits; this change only affects the Queue dialog once the snapshot loads.
+- Nothing committed (per R9).
+
 ## 2026-12-08 — Target List Record Count & Suffix Sorting + Sensitivity Proposal (D73)
 
 ### Changed
