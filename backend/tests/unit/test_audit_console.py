@@ -67,7 +67,7 @@ def test_elastic_connector_reads_credentials_and_metadata(auth_api, settings):
         def do_POST(self):
             requests.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
             body = json.dumps({"hits": {"total": {"value": 1}, "hits": [{
-                "_id": "doc", "_source": {"domain": "example.test", "status": "valid",
+                "_id": "doc", "_source": {"domain": "example.test", "bruteforce_status": "valid",
                     "url": "https://user:secret@example.test/path?token=secret",
                     "created_at": "2026-11-21T00:00:00Z",
                     "password": "s3cret", "username": "alice"},
@@ -94,8 +94,8 @@ def test_elastic_connector_reads_credentials_and_metadata(auth_api, settings):
     assert path == "/audit-metadata/_search"
     assert {"password", "username"}.issubset(payload["_source"])
     status_query = payload["query"]["bool"]["filter"][0]["bool"]
-    assert {"terms": {"status": ["valid", "invalid"]}} in status_query["should"]
-    assert {"terms": {"status.keyword": ["valid", "invalid"]}} in status_query["should"]
+    assert {"terms": {"bruteforce_status": ["valid", "invalid"]}} in status_query["should"]
+    assert {"terms": {"bruteforce_status.keyword": ["valid", "invalid"]}} in status_query["should"]
     [row] = response.data["results"]
     assert row["username"] == "alice" and row["password"] == "s3cret"
     assert row["url"] == "https://example.test/path"
@@ -161,7 +161,7 @@ def test_elastic_advanced_search_compiles_to_query_dsl(auth_api, settings):
     left, right = compound["bool"]["filter"]
     assert left == {"wildcard": {"domain.keyword": {"value": "*sbi*", "case_insensitive": True}}}
     assert right == {"bool": {"must_not": [
-        {"term": {"status.keyword": {"value": "invalid", "case_insensitive": True}}}
+        {"term": {"bruteforce_status": {"value": "invalid", "case_insensitive": True}}}
     ]}}
 
 
@@ -219,7 +219,7 @@ def test_live_summary_uses_count_only_elastic_search(api, auth_api, settings, mo
         periods = ("current", "previous", "valid_current", "valid_previous")
         return {"hits": {"total": {"value": 15000}}, "aggregations": {
             "statuses": {"buckets": {name: {"doc_count": count} for name, count in
-                                      (("valid", 3), ("invalid", 2), ("untried", 7))}},
+                                      (("valid", 3), ("invalid", 2), ("uncheck", 7))}},
             "periods": {"buckets": {name: {"doc_count": 3} for name in periods}},
             "timeline": {"buckets": {"0": {"doc_count": 5, "valid": {"doc_count": 3}}}},
             "top_records": {"buckets": [{"key": "shopnova.com", "doc_count": 15000,

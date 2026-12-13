@@ -10,14 +10,14 @@ from elastic.client import MAX_RESULT_WINDOW, ElasticError, ElasticNotConfigured
 
 from .elastic_query import advanced_filter
 
-FIELDS = ("domain", "url", "subdomain", "username", "password", "suffix", "sensitivity", "status", "created_at", "validated_at")
+FIELDS = ("domain", "url", "subdomain", "username", "password", "suffix", "sensitivity", "bruteforce_status", "created_at", "validated_at")
 ORDERING = {
     "target": ("domain.keyword", "keyword"),
     "url": ("url.keyword", "keyword"),
     "username": ("username.keyword", "keyword"),
     "password": ("password.keyword", "keyword"),
     "sensitivity": ("sensitivity.keyword", "keyword"),
-    "status": ("status.keyword", "keyword"),
+    "status": ("bruteforce_status", "keyword"),
     "discoveredAt": ("created_at", "date"),
     "validatedAt": ("validated_at", "date"),
 }
@@ -62,11 +62,20 @@ def read_metadata(page, size, filters, ordering, advanced=None):
         if field in {"domain", "subdomain", "url", "sensitivity"} and value
     ]
     status = filters.get("status")
+    # Live index uses bruteforce_status with values uncheck/checked/valid/invalid;
+    # map UI vocabulary (untried/unchecked) onto it.
     if status in {"valid", "invalid", "untried", "unchecked", "checked"}:
-        values = ["valid", "invalid"] if status == "checked" else ["untried" if status == "unchecked" else status]
-        clauses.append(terms("status", values))
+        if status == "checked":
+            values = ["valid", "invalid"]
+        elif status == "unchecked":
+            values = ["uncheck"]
+        elif status == "untried":
+            values = ["uncheck"]
+        else:
+            values = [status]
+        clauses.append(terms("bruteforce_status", values))
     elif status == "unknown":
-        clauses.append({"bool": {"must_not": [terms("status", ["valid", "invalid", "untried"])]}})
+        clauses.append({"bool": {"must_not": [terms("bruteforce_status", ["valid", "invalid", "uncheck"])]}})
     if filters.get("domainContains"):
         clauses.append(domain_contains(filters["domainContains"]))
     if filters.get("q"):
@@ -99,7 +108,7 @@ def read_metadata(page, size, filters, ordering, advanced=None):
             source = hit["_source"]
             metadata = {}
             for output, field in (("subdomain", "subdomain"), ("sensitivity", "sensitivity"),
-                                  ("status", "status"), ("discoveredAt", "created_at"),
+                                  ("status", "bruteforce_status"), ("discoveredAt", "created_at"),
                                   ("validatedAt", "validated_at")):
                 value = source.get(field)
                 metadata[output] = value if isinstance(value, str) else None
@@ -128,9 +137,12 @@ def date_range(field, start, end):
 
 
 def metadata_summary(target, sensitivity, start, end, edges):
-    valid = terms("status", ["valid"])
-    checked = terms("status", ["valid", "invalid"])
-    status_filters = {status: terms("status", [status]) for status in ("valid", "invalid", "untried")}
+    valid = terms("bruteforce_status", ["valid"])
+    checked = terms("bruteforce_status", ["valid", "invalid"])
+    # Aggregate over the live vocabulary, but expose the UI keys (untried) so the
+    # overview cards keep working.
+    status_filters = {status: terms("bruteforce_status", [status])
+                      for status in ("valid", "invalid", "uncheck")}
     filters = []
     if target:
         filters.append(domain_contains(target))
@@ -167,6 +179,9 @@ def metadata_summary(target, sensitivity, start, end, edges):
         total = int(payload["hits"]["total"]["value"])
         aggs = payload["aggregations"]
         statuses = {name: int(aggs["statuses"]["buckets"][name]["doc_count"]) for name in status_filters}
+        # Expose the UI vocabulary: aggregate key "uncheck" is reported as "untried".
+        if "uncheck" in statuses:
+            statuses["untried"] = statuses.pop("uncheck")
         periods = {name: int(aggs["periods"]["buckets"][name]["doc_count"]) for name in period_filters}
         timeline = aggs["timeline"]["buckets"]
         trends = [

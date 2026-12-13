@@ -4,6 +4,46 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-13 — Credential records: Audit status column now reads Elastic `bruteforce_status`
+
+### Changed
+- **The "Audit status" column on the credential records page now comes from the live
+  Elasticsearch field `bruteforce_status`** (owner direction 2026-12-13, with a mapping
+  screenshot). The old `status` field no longer exists in the live index, so the column
+  was always empty.
+- **Audit-status filter simplified and restyled** (owner direction 2026-12-13): the
+  segmented control with `All / Untried / Checked / Unchecked / Valid / Invalid / Unknown`
+  is replaced by a `FilterSelect` titled **Audit status** with values
+  `All / Valid / Invalid / Unchecked` — matching the Target and Sensitivity filters' look.
+  "All" clears the `status` param; the backend maps `unchecked` → ES `uncheck`.
+- `backend/audit_inventory/elastic_metadata.py`:
+  - `FIELDS` and `ORDERING` now use `bruteforce_status` (the live index maps it directly
+    as `keyword`, so no `.keyword` subfield) and the row builder maps
+    `bruteforce_status` → `status` for the API response.
+  - Status filters map the UI vocabulary onto the live values: `checked` →
+    `valid|invalid`, `unchecked`/`untried` → `uncheck`; `unknown` = not any of
+    `valid|invalid|uncheck`.
+  - `metadata_summary` aggregates over the live vocabulary and reports the aggregate
+    back under the UI key `untried`, so the overview cards are unchanged.
+- `backend/audit_inventory/elastic_query.py`: advanced-search column `status` now compiles
+  to `bruteforce_status`.
+- Tests updated to the live field name (`tests/unit/test_audit_console.py`,
+  `tests/unit/test_engine_audit_tables.py`). Frontend is unchanged — the API still
+  exposes `status`, so the column, filters and ordering keep working as before.
+
+### Tests
+- Backend `pytest tests/unit/` 310/310 pass.
+- Frontend `tsc --noEmit` clean; `vitest run src/features/audit/` 12/12 pass.
+- Verified against live ES (192.168.223.6, index `reader_full_record`, 1183 docs):
+  rows return `status: uncheck`; filter `unchecked` → 1183; filter `unknown` → 0;
+  summary reports `untried: 1183`.
+
+### Next
+- When the reader starts writing `checked`/`valid`/`invalid` values into
+  `bruteforce_status`, no further Agent change is needed — filters and the column will
+  pick them up automatically.
+- Nothing committed yet on branch `fix/audit-status-elastic-field` (per R9).
+
 ## 2026-12-13 — Audit Queue dialog: fallback priority value + real per-login-page record counts
 
 ### Fixed
