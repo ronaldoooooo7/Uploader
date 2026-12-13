@@ -20,6 +20,7 @@ import {
   Tag,
   Typography,
 } from "antd";
+import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { paths } from "@/config/paths";
@@ -56,6 +57,7 @@ export function QueueDialog({
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
   const { isAdmin, data } = useAuditSample(open);
   const { message } = App.useApp();
   const groups = targets
@@ -70,9 +72,13 @@ export function QueueDialog({
     .filter((t) => !hostname || t.pages.length);
   const names = groups.flatMap((t) => t.pages.map((p) => p.loginPage));
   const [checked, setChecked] = useState<string[]>([]);
+  const [fallbackStatuses, setFallbackStatuses] = useState<string[]>(["uncheck"]);
+  const [domainStatuses, setDomainStatuses] = useState<Record<string, string[]>>({});
+  const [subdomainStatuses, setSubdomainStatuses] = useState<Record<string, string[]>>({});
   const [priorities, setPriorities] = useState<Record<string, number | null>>({});
   const [fallback, setFallback] = useState(5);
   const [saving, setSaving] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [collapsed, setCollapsed] = useState<string[]>([]);
   /** The newest existing audit job for a domain supplies its inherited queue priority. */
@@ -114,16 +120,89 @@ export function QueueDialog({
   const selectedGroups = groups.filter((group) =>
     group.pages.some((page) => checked.includes(page.loginPage)),
   ).length;
-  const priority = (key: string, label: string, disabled: boolean) => (
+  const effectivePriority = (domain: string, pageUrl?: string) =>
+    (pageUrl ? priorities[pageUrl] : undefined) ?? priorities[domain] ?? fallback;
+
+  const effectiveStatuses = (domain: string, pageUrl?: string) =>
+    (pageUrl ? subdomainStatuses[pageUrl] : undefined) ?? domainStatuses[domain] ?? fallbackStatuses;
+
+  const updateGlobalPriority = (value: number | null) => {
+    setFallback(value ?? 5);
+    setPriorities({});
+  };
+
+  const updateDomainPriority = (domain: string, value: number | null) => {
+    const childUrls = new Set(groups.find((g) => g.domain === domain)?.pages.map((p) => p.loginPage) ?? []);
+    setPriorities((prev) => {
+      const next = { ...prev, [domain]: value };
+      for (const url of childUrls) delete next[url];
+      return next;
+    });
+  };
+
+  const updateSubdomainPriority = (pageUrl: string, value: number | null) =>
+    setPriorities((prev) => ({ ...prev, [pageUrl]: value }));
+
+  const updateGlobalStatuses = (values: string[]) => {
+    setFallbackStatuses(values);
+    setDomainStatuses({});
+    setSubdomainStatuses({});
+  };
+
+  const updateDomainStatuses = (domain: string, values: string[]) => {
+    const childUrls = new Set(groups.find((g) => g.domain === domain)?.pages.map((p) => p.loginPage) ?? []);
+    setDomainStatuses((prev) => ({ ...prev, [domain]: values }));
+    setSubdomainStatuses((prev) => {
+      const next = { ...prev };
+      for (const url of childUrls) delete next[url];
+      return next;
+    });
+  };
+
+  const updateSubdomainStatuses = (pageUrl: string, values: string[]) =>
+    setSubdomainStatuses((prev) => ({ ...prev, [pageUrl]: values }));
+
+  const hasEmptyStatuses =
+    !fallbackStatuses.length ||
+    groups.some((g) =>
+      g.pages.some((s) => checked.includes(s.loginPage) && !effectiveStatuses(g.domain, s.loginPage).length),
+    );
+
+  const priorityInput = (
+    label: string,
+    value: number,
+    onChange: (value: number | null) => void,
+    disabled: boolean,
+  ) => (
     <InputNumber
       aria-label={"Priority for " + label}
       disabled={disabled}
       min={0}
       max={10}
       precision={0}
-      value={priorities[key] ?? fallback}
-      onChange={(v) => setPriorities({ ...priorities, [key]: v })}
+      value={value}
+      onChange={onChange}
     />
+  );
+
+  const statusPicker = (
+    label: string,
+    value: string[],
+    onChange: (values: string[]) => void,
+    disabled: boolean,
+  ) => (
+    <span role="group" aria-label={"Statuses for " + label} onClick={(event) => event.stopPropagation()}>
+      <Checkbox.Group
+        disabled={disabled}
+        value={value}
+        onChange={(values) => onChange(values.map(String))}
+        options={[
+          { label: "uncheck", value: "uncheck" },
+          { label: "failed", value: "failed" },
+          { label: "valid", value: "valid" },
+        ]}
+      />
+    </span>
   );
   return (
     <>
@@ -139,6 +218,10 @@ export function QueueDialog({
           }
           setPriorities(inherited);
           setFallback(5);
+          setFallbackStatuses(["uncheck"]);
+          setDomainStatuses({});
+          setSubdomainStatuses({});
+          setSubmitError(null);
           setSearch("");
           setCollapsed([]);
           setOpen(true);
@@ -149,12 +232,16 @@ export function QueueDialog({
       <Modal
         open={open}
         title="Confirm Audit Submission"
-        width={720}
+        width={820}
         onCancel={() => setOpen(false)}
         okText={"Confirm & Enqueue " + checked.length + " Subdomains"}
         confirmLoading={saving}
-        okButtonProps={{ disabled: !checked.length }}
+        okButtonProps={{ disabled: !checked.length || hasEmptyStatuses }}
         onOk={async () => {
+          if (!isAdmin) {
+            message.warning("Administrator access is required to submit audits.");
+            return;
+          }
           const entries = groups.flatMap((g) =>
             g.pages
               .filter((s) => checked.includes(s.loginPage))
@@ -162,16 +249,54 @@ export function QueueDialog({
                 target: g.domain,
                 subdomain: s.subdomain,
                 loginPage: s.loginPage,
-                priority: priorities[s.loginPage] ?? priorities[g.domain] ?? fallback,
+                priority: effectivePriority(g.domain, s.loginPage),
+                selectedStatuses: effectiveStatuses(g.domain, s.loginPage),
               })),
           );
           setSaving(true);
+          setSubmitError(null);
           try {
-            message.info(
-              isAdmin
-                ? await readOnlyWrite("post", "/audit/sample/queue/", { entries })
-                : "Queue submission is read-only in this preview.",
-            );
+            const response = await api.post<{
+              results?: { subdomainId: number; status: string; message?: string }[];
+            }>("/audit/queue/", { entries, selectedStatuses: fallbackStatuses });
+            const results = response.data?.results ?? [];
+            const errors = results.filter((item) => item.status === "error");
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ["audit-page"] }),
+              queryClient.invalidateQueries({ queryKey: ["audit-console"] }),
+              queryClient.invalidateQueries({ queryKey: ["audit-target"] }),
+            ]);
+            if (errors.length) {
+              const first = errors[0]?.message || "One or more subdomains failed to enqueue.";
+              setSubmitError(first);
+              message.error(first);
+              return;
+            }
+            message.success(`Enqueued ${results.length || entries.length} subdomain(s) for audit.`);
+            setOpen(false);
+          } catch (error) {
+            const details =
+              error instanceof ApiError
+                ? (() => {
+                    const errs = error.data.errors as
+                      | {
+                          message?: string;
+                          subdomains?: { subdomainId: number; loginUrl?: string | null; status: string }[];
+                        }
+                      | undefined;
+                    if (errs?.message) {
+                      const list = (errs.subdomains ?? [])
+                        .map(
+                          (item) => `${item.loginUrl || `subdomain #${item.subdomainId}`} (${item.status})`,
+                        )
+                        .join(", ");
+                      return list ? `${errs.message} Conflicting: ${list}` : errs.message;
+                    }
+                    return describeError(error);
+                  })()
+                : describeError(error);
+            setSubmitError(details);
+            message.error(details);
           } finally {
             setSaving(false);
           }
@@ -182,8 +307,14 @@ export function QueueDialog({
             type="warning"
             showIcon
             title="Long-running process warning"
-            description="Review the selected login pages and their priorities. Queue submission is read-only in this console."
+            description="Review the selected login pages, credential statuses, and priorities before submitting to the audit queue."
           />
+          {submitError && <Alert type="error" showIcon title={submitError} />}
+          <Flex gap={8} wrap="wrap" align="center">
+            <Typography.Text strong>Credential statuses (bruteforce_status):</Typography.Text>
+            {statusPicker("all", fallbackStatuses, updateGlobalStatuses, false)}
+            {hasEmptyStatuses && <Typography.Text type="danger">Select at least one status.</Typography.Text>}
+          </Flex>
           <Flex gap={8} wrap="wrap" align="center">
             <Slider
               aria-label="Fallback Queue Priority"
@@ -191,17 +322,11 @@ export function QueueDialog({
               min={0}
               max={10}
               value={fallback}
-              onChange={setFallback}
+              onChange={updateGlobalPriority}
             />
             <label>
               Fallback Queue Priority (0-10){" "}
-              <InputNumber
-                min={0}
-                max={10}
-                precision={0}
-                value={fallback}
-                onChange={(v) => setFallback(v ?? 5)}
-              />
+              <InputNumber min={0} max={10} precision={0} value={fallback} onChange={updateGlobalPriority} />
             </label>
             <Tag color={fallback >= 8 ? "volcano" : fallback >= 5 ? "gold" : undefined}>
               {fallback >= 8 ? "Urgent" : fallback >= 5 ? "Normal" : "Low"}
@@ -266,8 +391,19 @@ export function QueueDialog({
                     {priorities[t.domain] != null && auditPriority(t.domain) === priorities[t.domain] && (
                       <Tag color="blue">Inherited P{priorities[t.domain]}</Tag>
                     )}
+                    {statusPicker(
+                      t.domain,
+                      effectiveStatuses(t.domain),
+                      (vals) => updateDomainStatuses(t.domain, vals),
+                      !t.pages.some((s) => checked.includes(s.loginPage)),
+                    )}
                     <span onClick={(event) => event.stopPropagation()}>
-                      {priority(t.domain, t.domain, !t.pages.some((s) => checked.includes(s.loginPage)))}
+                      {priorityInput(
+                        t.domain,
+                        effectivePriority(t.domain),
+                        (v) => updateDomainPriority(t.domain, v),
+                        !t.pages.some((s) => checked.includes(s.loginPage)),
+                      )}
                     </span>
                   </Flex>
                 ),
@@ -289,16 +425,16 @@ export function QueueDialog({
                           {s.subdomain} ({recordCount(s)} rec)
                         </Checkbox>
                         <span>{s.loginPage}</span>
-                        <Tag>
-                          {priorities[s.loginPage] != null
-                            ? "P" + priorities[s.loginPage]
-                            : priorities[t.domain] != null
-                              ? "Domain P" + priorities[t.domain]
-                              : "Fallback P" + fallback}
-                        </Tag>
-                        {priority(
-                          s.loginPage,
+                        {statusPicker(
                           s.subdomain + " (" + s.loginPage + ")",
+                          effectiveStatuses(t.domain, s.loginPage),
+                          (vals) => updateSubdomainStatuses(s.loginPage, vals),
+                          !checked.includes(s.loginPage),
+                        )}
+                        {priorityInput(
+                          s.subdomain + " (" + s.loginPage + ")",
+                          effectivePriority(t.domain, s.loginPage),
+                          (v) => updateSubdomainPriority(s.loginPage, v),
                           !checked.includes(s.loginPage),
                         )}
                       </Flex>

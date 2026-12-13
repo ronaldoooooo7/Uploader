@@ -446,7 +446,9 @@ export function RecordList() {
               label="Audit status"
               name="status"
               values={["all", "valid", "invalid", "unchecked"]}
-              formatOption={(value) => (value === "all" ? "All" : value.charAt(0).toUpperCase() + value.slice(1))}
+              formatOption={(value) =>
+                value === "all" ? "All" : value.charAt(0).toUpperCase() + value.slice(1)
+              }
             />
             <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />
             {source === "sample" && (
