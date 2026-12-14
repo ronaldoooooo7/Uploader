@@ -376,10 +376,11 @@ export function SamplePassword({
 }
 
 export function RecordList() {
-  const { targets, source } = useAuditSample().data;
+  const { targets, source: consoleSource } = useAuditSample().data;
   const [p, setParams] = useSearchParams();
   const enrichedKeys = ["business", "company", "nationality", "language"] as const;
-  const remote = useAuditRecords(p, true, source);
+  const remote = useAuditRecords(p, true);
+  const source = remote.data?.source ?? consoleSource;
   return (
     <>
       {remote.isError && (
@@ -446,7 +447,9 @@ export function RecordList() {
               label="Audit status"
               name="status"
               values={["all", "valid", "invalid", "unchecked"]}
-              formatOption={(value) => (value === "all" ? "All" : value.charAt(0).toUpperCase() + value.slice(1))}
+              formatOption={(value) =>
+                value === "all" ? "All" : value.charAt(0).toUpperCase() + value.slice(1)
+              }
             />
             <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />
             {source === "sample" && (
@@ -800,8 +803,7 @@ function BucketPreview({ job, status }: { job: Job; status: string }) {
     ordering: "username",
     ...(job.loginPage ? { url: job.loginPage } : {}),
   });
-  const { source } = useAuditSample().data;
-  const query = useAuditRecords(params, true, source);
+  const query = useAuditRecords(params, true);
   return (
     <>
       <Typography.Paragraph>{job.loginPage}</Typography.Paragraph>

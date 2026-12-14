@@ -48,10 +48,27 @@ export function TargetsRoute() {
   );
 }
 export function RecordsRoute() {
+  const { data, isPending, isError } = useAuditSample();
+  useEffect(() => {
+    const previous = document.title;
+    document.title = "Target, Credential & Audit Management Console";
+    return () => {
+      document.title = previous;
+    };
+  }, []);
   return (
-    <SampleView subtitle="Browse credential records with audit status filtering, column controls, and manual or visual logical queries.">
+    <section>
+      <Typography.Paragraph type="secondary">
+        Browse credential records with audit status filtering, column controls, and manual or visual logical
+        queries.
+      </Typography.Paragraph>
+      {!isPending && !isError && (
+        <Tag style={{ marginBottom: 12 }}>
+          {data.source === "sample" ? "Sample data" : "Elastic metadata"}
+        </Tag>
+      )}
       <RecordList />
-    </SampleView>
+    </section>
   );
 }
 export function MonitorRoute() {

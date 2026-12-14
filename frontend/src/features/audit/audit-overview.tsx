@@ -158,7 +158,6 @@ export function AuditOverview() {
       ...(sensitivity ? { sensitivity } : {}),
     }),
     live,
-    source,
   );
   const latest = live
     ? (latestMetadata.data?.results ?? [])

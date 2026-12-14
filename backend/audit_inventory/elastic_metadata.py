@@ -218,22 +218,46 @@ def record_counts(domains):
 def login_page_record_counts(urls):
     """Per-login-page record counts from Elasticsearch, keyed by the stored URL.
 
-    Used by the audit Queue dialog to show the real number of credential records
-    behind each login page instead of always 0.
+    Uses ``terms("url", ...)`` so both ``url`` and ``url.keyword`` mappings match.
     """
     values = list(dict.fromkeys(url for url in urls if url))[:1000]
     if not values:
         return {}
     payload = metadata_search({
         "size": 0, "_source": False, "track_total_hits": False, "timeout": "3s",
-        "query": {"terms": {"url.keyword": values}},
-        "aggs": {"urls": {"terms": {"field": "url.keyword", "size": len(values)}}},
+        "aggs": {"urls": {"filters": {"filters": {url: terms("url", [url]) for url in values}}}},
     })
     try:
         buckets = payload["aggregations"]["urls"]["buckets"]
-        return {str(bucket["key"]): int(bucket["doc_count"]) for bucket in buckets}
+        return {url: int(buckets[url]["doc_count"]) for url in values}
     except (KeyError, TypeError, ValueError) as exc:
         raise ElasticError("Unexpected login-page count response from Elasticsearch.") from exc
+
+
+def subdomain_record_counts(pairs):
+    """Per-(domain, subdomain) record counts from Elasticsearch, keyed by ``(domain, subdomain)``."""
+    unique_pairs = list(dict.fromkeys((domain, sub) for domain, sub in pairs if domain and sub))[:1000]
+    if not unique_pairs:
+        return {}
+    filters = {}
+    for domain, sub in unique_pairs:
+        if sub == domain:
+            variants = [sub, "@"]
+        elif "." not in sub:
+            variants = [sub, f"{sub}.{domain}"]
+        else:
+            variants = [sub, sub.split(".", 1)[0]]
+        key = f"{domain}::{sub}"
+        filters[key] = {"bool": {"filter": [terms("domain", [domain]), terms("subdomain", list(dict.fromkeys(variants)))]}}
+    payload = metadata_search({
+        "size": 0, "_source": False, "track_total_hits": False, "timeout": "3s",
+        "aggs": {"subdomains": {"filters": {"filters": filters}}},
+    })
+    try:
+        buckets = payload["aggregations"]["subdomains"]["buckets"]
+        return {(domain, sub): int(buckets[f"{domain}::{sub}"]["doc_count"]) for domain, sub in unique_pairs}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ElasticError("Unexpected subdomain count response from Elasticsearch.") from exc
 
 
 def suffixes_for(domains):
