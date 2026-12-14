@@ -4,7 +4,7 @@ Django and Django REST Framework provide authentication, upload coordination, an
 
 ## Local setup
 
-Use Python 3.12, matching the Docker image. Configure the root `.env` from the [environment template](../.env.example) for the existing PostgreSQL service on port `5432` and the MinIO instance. Django loads that file automatically. Process environment variables take precedence.
+Use Python 3.12, matching the Docker image. Configure the root `.env.local` from the [environment template](../.env.example) for PostgreSQL (`5432`) and MinIO. Django loads `.env.local` automatically (in Docker, `.env.docker` is injected by Compose). Process environment variables take precedence.
 
 From `backend/`, create a virtual environment:
 

@@ -69,10 +69,10 @@ infra-ps: ## Show status of infra containers
 	$(DC_INFRA) ps postgres minio
 
 # ---------- Local development (backend/frontend outside Docker, infra in Docker) ----------
-# Uses .env.local (complete local-dev env). Override service hosts to localhost so host
-# processes reach Docker-exposed ports even if values differ.
+# Uses .env.local (complete local-dev env). Override internal service hosts to localhost so host
+# processes reach Docker-exposed ports even if values differ, without overriding MINIO_PUBLIC_ENDPOINT.
 
-DEV_ENV = set -a && . ../$(ENV_LOCAL) && export POSTGRES_HOST=localhost MINIO_ENDPOINT=http://localhost:9000 MINIO_PUBLIC_ENDPOINT=http://localhost:9000 && set +a
+DEV_ENV = set -a && . ../$(ENV_LOCAL) && export POSTGRES_HOST=localhost MINIO_ENDPOINT=http://localhost:9000 && set +a
 
 backend-install: ## Install backend Python dependencies locally
 	cd backend && $(PYTHON) -m pip install -r requirements.txt -r requirements-test.txt
@@ -80,7 +80,7 @@ backend-install: ## Install backend Python dependencies locally
 backend-migrate: ## Run Django migrations locally against infra
 	cd backend && $(DEV_ENV) && $(PYTHON) manage.py wait_for_services && $(PYTHON) manage.py migrate --noinput
 
-backend-admin: ## Ensure admin user exists locally (uses ADMIN_* from .env)
+backend-admin: ## Ensure admin user exists locally (uses ADMIN_* from .env.local)
 	cd backend && $(DEV_ENV) && $(PYTHON) manage.py ensure_admin
 
 backend-bucket: ## Ensure MinIO bucket exists locally

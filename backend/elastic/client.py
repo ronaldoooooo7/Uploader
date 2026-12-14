@@ -27,7 +27,7 @@ class ElasticError(Exception):
 
 
 class ElasticNotConfigured(ElasticError):
-    """The .env settings are incomplete or invalid."""
+    """The .env.local / .env.docker settings are incomplete or invalid."""
 
 
 @lru_cache(maxsize=4)

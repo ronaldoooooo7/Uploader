@@ -28,10 +28,10 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
   keep resource use low, and check Windows/Ubuntu portability. Production targets Ubuntu 24.04.
 - **RTK (D49).** Use the global Codex integration. When the hook is unavailable, prefix supported
   commands with `rtk` (for example, `rtk git status`).
-- **Local startup.** Read the root `.env` consistently. Starting or restarting services must not rewrite env files or reset account passwords.
-- **Config (R13).** Every critical setting comes from the root `.env`. When you add a setting,
+- **Local startup.** Read `.env.local` consistently (and `.env.docker` for Compose). Starting or restarting services must not rewrite env files or reset account passwords.
+- **Config (R13).** Every critical setting comes from `.env.local` (local runs / `make infra-up`) or `.env.docker` (Docker Compose `make up`). When you add a setting,
   add it to `.env.example` with a comment and a safe default. Never hardcode secrets. Never
-  commit `.env`.
+  commit `.env`, `.env.local`, or `.env.docker`.
 - **UI language (R14).** UI text is English only — not a single Persian string.
 - **Agent files (R4).** Anything an agent needs goes in `agent_docs/`. Root `CLAUDE.md` and
   `AGENTS.md` only point here; do not put content in them.
@@ -61,12 +61,11 @@ Everything you need is in `agent_docs/`. Do not rely on memory of earlier sessio
    the tests write results (JUnit XML + readable summary + logs) into `test_results/`.
 3. Run the Compose suite locally when tooling and RAM permit, or give the owner the exact Ubuntu 24.04 command:
    ```bash
-   cp .env.example .env
    docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from tests
    ```
 4. Review `test_results/`, fix failures, and record the run in `CHANGE-LOG.md` (environment,
    pass/fail counts, and fixes).
-5. Images must build with the mirror settings in `.env` (D17) — internet access may be limited.
+5. Images must build with the mirror settings in `.env.docker` (D17) — internet access may be limited.
 
 ## 6. CHANGE-LOG.md format
 

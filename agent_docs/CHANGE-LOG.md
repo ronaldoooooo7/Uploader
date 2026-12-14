@@ -4,6 +4,18 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-13 — Standardize configuration on .env.local and .env.docker (drop .env)
+
+### Changed
+- **Backend, frontend, and Docker now strictly read `.env.local` (local dev / `make infra-up`) and `.env.docker` (full Docker Compose stack), never `.env` (D74, updating R13):**
+  - `backend/config/settings.py`: `load_dotenv` now loads `.env.local` with `override=False` (Docker containers receive `.env.docker` via `env_file` in `docker-compose.yml`).
+  - `frontend/vite.config.ts`: disabled Vite's built-in `envDir` discovery (`envDir: false`, which otherwise reads `.env`) and added `loadLocalEnv` to read `../.env.local` for non-test runs while keeping existing `process.env` overrides (`ENV VITE_*` in Docker builds).
+  - `Makefile`: removed `MINIO_PUBLIC_ENDPOINT=http://localhost:9000` from `DEV_ENV` so `make backend-run` honors `.env.local`'s `MINIO_PUBLIC_ENDPOINT` and `MINIO_SAME_ORIGIN_BROWSER` settings for remote browsers.
+  - Updated comments/error messages/docs in `backend/config/env.py`, `backend/elastic/client.py`, `frontend/src/config/env.ts`, `frontend/Dockerfile`, `docker-compose.yml`, `.env.example`, `README.md`, `backend/README.md`, `frontend/README.md`, `agent_docs/AGENTS.md`, and `agent_docs/PROJECT.md`.
+  - Added environment loading checks in `backend/tests/unit/test_environment.py` and `frontend/src/testing/env-config.test.ts`.
+
+---
+
 ## 2026-12-13 — Credential records page loads independently of Engine
 
 ### Fixed

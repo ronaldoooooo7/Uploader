@@ -3,7 +3,7 @@ ARG IMAGE_REGISTRY_PREFIX=
 
 FROM ${IMAGE_REGISTRY_PREFIX}node:22.23.4-alpine AS build
 ARG NPM_REGISTRY=https://registry.npmjs.org/
-# UI settings, baked in at build time (from the root .env through docker compose; see .env.example)
+# UI settings, baked in at build time (from .env.docker through docker compose; see .env.example)
 ARG VITE_API_URL=/api
 ARG VITE_HISTORY_REFRESH_MS=5000
 ARG VITE_STATS_REFRESH_MS=10000

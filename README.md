@@ -28,7 +28,7 @@ With the default ports, open the [Uploader UI](http://127.0.0.1:8080/) or [Swagg
 
 ### Local development with existing services
 
-On the Windows development machine, use the existing PostgreSQL service on port `5432` and a reachable MinIO instance. For a new local setup, copy `.env.example` to the repository root as `.env` and point it at those services. Follow the [backend](backend/README.md#local-setup) and [frontend](frontend/README.md#local-setup) guides to start Django and Vite in separate terminals.
+On the Windows development machine, use the existing PostgreSQL service on port `5432` and a reachable MinIO instance. For a new local setup, copy `.env.example` to the repository root as `.env.local` and point it at those services. Follow the [backend](backend/README.md#local-setup) and [frontend](frontend/README.md#local-setup) guides to start Django and Vite in separate terminals.
 
 ### Local development with Docker infrastructure
 
@@ -43,7 +43,7 @@ On a host where Docker should provide the database and object storage, copy `.en
 
 ### Run the applications on the host
 
-The Django Make targets that connect to services load `.env.local` and set the PostgreSQL and MinIO hosts to localhost. The Vite targets read their `VITE_*` settings from the root `.env`. Run the API, worker, and Vite in separate terminals.
+The Django and Vite local Make targets read `.env.local` (and the Django targets set the internal PostgreSQL and MinIO hosts to `localhost`). Run the API, worker, and Vite in separate terminals.
 
 | Command | What it does |
 | --- | --- |

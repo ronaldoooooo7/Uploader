@@ -25,7 +25,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-uploader}
       POSTGRES_USER: ${POSTGRES_USER:-uploader}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the Compose env file}
-    # Minimal resources (R6). Raise in .env if the server needs more.
+    # Minimal resources (R6). Raise in .env.docker / .env.local if the server needs more.
     command:
       - postgres
       - -c
