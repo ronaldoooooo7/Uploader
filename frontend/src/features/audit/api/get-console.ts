@@ -39,11 +39,7 @@ export const consoleOptions = (id?: number) =>
     staleTime: 15_000,
   });
 
-export function useAuditRecords(
-  params: URLSearchParams,
-  enabled: boolean,
-  source: ConsoleData["source"] = "sample",
-) {
+export function useAuditRecords(params: URLSearchParams, enabled: boolean) {
   const id = useUser().data?.id;
   // Both sources use the same AST; the backend compiles it to SQL (sample) or an ES query (elastic).
   const request = withServerSearch(params, "records");
@@ -56,7 +52,7 @@ export function useAuditRecords(
     request.delete(key);
   }
   return useQuery({
-    queryKey: ["audit-records", id, source, request.toString()],
+    queryKey: ["audit-records", id, request.toString()],
     enabled: enabled && id !== undefined,
     queryFn: async ({ signal }) =>
       (

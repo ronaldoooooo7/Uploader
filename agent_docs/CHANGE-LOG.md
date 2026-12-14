@@ -4,6 +4,17 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-13 — Credential records page loads independently of Engine
+
+### Fixed
+- **Credential records route no longer fails when Engine is unreachable while Elasticsearch is healthy:**
+  - `frontend/src/app/routes/app/audit-console.tsx`: `RecordsRoute` now renders `<RecordList />` directly instead of wrapping it in `<SampleView>`, which blocked the entire page whenever `GET /api/audit/console/` failed.
+  - `backend/audit_inventory/views.py`: `ConsoleSnapshot.get` (`/api/audit/console/`) now catches `EngineUnavailable` around `engine_tables.target_page(...)` and `engine_tables.bruteforce_page(...)`, falling back to empty Engine lists while still returning the Elasticsearch `total_records()` count (`HTTP 200`).
+  - `frontend/src/features/audit/api/get-console.ts`, `frontend/src/features/audit/audit-tables.tsx`, and `frontend/src/features/audit/audit-overview.tsx`: removed the redundant `source` argument from `useAuditRecords` so the query key does not churn on `sample` → `elastic`, and let `RecordList` resolve `source` from `/api/audit/records/` with `consoleSource` fallback.
+  - Added `test_console_snapshot_and_records_succeed_when_engine_unavailable` in `backend/tests/unit/test_engine_audit_tables.py` and `frontend/src/app/records-route-resilience.test.tsx`.
+
+---
+
 ## 2026-12-13 — Credential records: Audit status column now reads Elastic `bruteforce_status`
 
 ### Changed

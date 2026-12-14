@@ -5,6 +5,7 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 from audit_inventory import engine_tables
 from audit_inventory.views import ConsoleOutcomeList, ConsoleSnapshot, ConsoleTargetList, CredentialRecords
+from offline_technology.engine_client import EngineUnavailable
 from offline_technology.views import TechnologyPropertyListView
 
 
@@ -249,3 +250,42 @@ def test_target_list_attaches_per_login_page_record_counts_with_subdomain_fallba
     www_filter = url_query["aggs"]["urls"]["filters"]["filters"]["https://www.cedar.test/login"]
     assert {"terms": {"url": ["https://www.cedar.test/login"]}} in www_filter["bool"]["should"]
     assert {"terms": {"url.keyword": ["https://www.cedar.test/login"]}} in www_filter["bool"]["should"]
+
+
+def test_console_snapshot_and_records_succeed_when_engine_unavailable(monkeypatch, settings):
+    settings.ALLOW_TEST_FIXTURES = False
+    settings.CREDENTIAL_DATA_SOURCE = "elastic"
+    settings.CREDENTIAL_ELASTIC_INDEX = "test-credential-records"
+
+    def fail_engine(method, resource, *, params=None):
+        raise EngineUnavailable("Engine offline")
+
+    monkeypatch.setattr(engine_tables.engine_client, "request", fail_engine)
+
+    def search(config, method, path, body):
+        assert (method, path) == ("POST", "/test-credential-records/_search")
+        if body.get("size") == 0 and body.get("track_total_hits") is True:
+            return {"hits": {"total": {"value": 42}, "hits": []}}
+        return {"hits": {"total": {"value": 1}, "hits": [{
+            "_id": "test-record-9",
+            "_source": {
+                "domain": "elastic-only.example", "subdomain": "auth.elastic-only.example",
+                "url": "https://auth.elastic-only.example/login",
+                "username": "unit-test-user", "password": "synthetic-test-value",
+                "sensitivity": "high", "bruteforce_status": "valid", "created_at": "2026-12-01T00:00:00Z",
+            },
+        }]}}
+
+    monkeypatch.setattr("audit_inventory.elastic_metadata.request", search)
+
+    snapshot = get_table(ConsoleSnapshot, {})
+    assert snapshot["source"] == "elastic"
+    assert snapshot["targets"] == []
+    assert snapshot["audits"] == []
+    assert snapshot["counts"]["records"] == 42
+    assert snapshot["counts"]["targets"] == 0
+
+    records = get_table(CredentialRecords, {"page_size": 10})
+    assert records["source"] == "elastic"
+    assert records["count"] == 1
+    assert records["results"][0]["target"] == "elastic-only.example"

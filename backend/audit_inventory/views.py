@@ -17,6 +17,7 @@ from rest_framework.views import APIView
 from core.exceptions import ApiError
 from core.openapi import error
 from elastic.client import ElasticError
+from offline_technology.engine_client import EngineUnavailable
 from .elastic_metadata import (
     login_page_record_counts,
     metadata_summary,
@@ -211,17 +212,24 @@ class ConsoleSnapshot(APIView):
     def get(self, request):
         source = credential_source()
         if not settings.ALLOW_TEST_FIXTURES:
-            target_page = engine_tables.target_page(QueryDict("loginPages=all"), size=250)
-            audit_page = engine_tables.bruteforce_page(QueryDict(), size=500)
+            try:
+                target_page = engine_tables.target_page(QueryDict("loginPages=all"), size=250)
+            except EngineUnavailable:
+                target_page = {"count": 0, "results": []}
+            try:
+                audit_page = engine_tables.bruteforce_page(QueryDict(), size=500)
+            except EngineUnavailable:
+                audit_page = {"count": 0, "results": [], "stages": {}}
             try:
                 count = total_records()
             except ElasticError:
                 count = None
             targets = target_page["results"]
-            try:
-                attach_login_page_counts(targets)
-            except ElasticError:
-                pass
+            if targets:
+                try:
+                    attach_login_page_counts(targets)
+                except ElasticError:
+                    pass
             response = Response({
                 "source": source, "targets": targets, "audits": audit_page["results"],
                 "records": [], "comments": {},
