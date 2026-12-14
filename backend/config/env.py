@@ -1,4 +1,4 @@
-"""Typed access to environment variables (all critical config comes from the root .env, R13)."""
+"""Typed access to environment variables (.env.local locally or .env.docker in Compose, R13)."""
 
 import os
 
@@ -12,7 +12,7 @@ def env_str(name, default=_REQUIRED):
     value = os.environ.get(name)
     if value is None or value.strip() == "":
         if default is _REQUIRED:
-            raise ImproperlyConfigured(f"Setting {name} is required. Set it in the .env file.")
+            raise ImproperlyConfigured(f"Setting {name} is required. Set it in .env.local or .env.docker.")
         return default
     return value.strip()
 

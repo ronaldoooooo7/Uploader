@@ -1,5 +1,5 @@
-// All runtime settings of the UI. Values come from VITE_* keys in the repository root .env
-// (rule R13) and are baked in at build time; nothing here is hard-coded per environment.
+// All runtime settings of the UI. Values come from VITE_* keys in .env.local (local dev)
+// or .env.docker (Docker build args) (rule R13) and are baked in at build time.
 const read = (key: string): string | undefined => {
   const value = (import.meta.env as Record<string, string | undefined>)[key];
   return value === undefined || value === "" ? undefined : value;

@@ -1,4 +1,4 @@
-"""Django settings. Every critical value comes from the root .env (R13); see .env.example."""
+"""Django settings. Critical values come from .env.local locally or .env.docker in Compose (R13)."""
 
 from datetime import timedelta
 from pathlib import Path
@@ -11,9 +11,9 @@ from .env import env_bool, env_float, env_int, env_list, env_str, find_placehold
 BASE_DIR = Path(__file__).resolve().parent.parent  # backend/
 REPO_ROOT = BASE_DIR.parent
 
-# Local runs read the root .env. In Docker the variables come from compose; real
-# environment variables always win over the file.
-load_dotenv(REPO_ROOT / ".env", override=False)
+# Local runs read the root .env.local. In Docker the variables come from .env.docker
+# via compose; real environment variables always win over the file.
+load_dotenv(REPO_ROOT / ".env.local", override=False)
 
 # ---------------------------------------------------------------------------- core
 DEBUG = env_bool("DJANGO_DEBUG", False)
@@ -264,5 +264,5 @@ if not DEBUG:
     )
     if _left:
         raise ImproperlyConfigured(
-            "These .env values still contain the CHANGE-ME placeholder: " + ", ".join(_left)
+            "These .env.local / .env.docker values still contain the CHANGE-ME placeholder: " + ", ".join(_left)
         )
