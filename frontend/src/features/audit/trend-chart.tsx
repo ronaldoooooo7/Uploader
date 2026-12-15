@@ -39,7 +39,7 @@ export function TrendChart({
           </Link>
         ))}
       </Space>
-      <svg className="sample-trend-chart" role="group" aria-label={title} viewBox="0 0 490 134">
+      <svg className="audit-trend-chart" role="group" aria-label={title} viewBox="0 0 490 134">
         {[0, 0.5, 1].map((fraction) => (
           <g key={fraction}>
             <line x1="19" x2="484" y1={y(upper * fraction)} y2={y(upper * fraction)} stroke="#e2e8f0" />
@@ -85,7 +85,7 @@ export function StatusDonut({
 }) {
   const total = values.reduce((n, v) => n + v.value, 0);
   return (
-    <svg className="sample-donut" viewBox="0 0 120 120" role="group" aria-label="Audit status distribution">
+    <svg className="audit-donut" viewBox="0 0 120 120" role="group" aria-label="Audit status distribution">
       <circle cx="60" cy="60" r="44" stroke="#e2e8f0" strokeWidth="16" fill="none" />
       {values.map((v, i) => {
         if (!v.value) return null;

@@ -10,27 +10,18 @@ export type Enrichment = Pick<Target, "business" | "company" | "nationality" | "
 export type SubEdit = Partial<Pick<Subdomain, "loginPage" | "sensitivity" | "technologies">>;
 
 const storageKey = "audit_console_tracked_profiles_v1";
-const defaultTracked = [
-  "shopnova.com",
-  "cloudforge.io",
-  "novamed-clinic.de",
-  "edge-vpn-cluster.net",
-  "quantumbank.ch",
-];
-const empty: ConsoleData = { source: "sample", targets: [], audits: [], records: [], comments: {} };
+const empty: ConsoleData = { source: "elastic", targets: [], audits: [] };
 
-function loadTracked() {
+function loadTracked(): string[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-    return Array.isArray(saved)
-      ? saved.filter((item): item is string => typeof item === "string")
-      : defaultTracked;
+    return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === "string") : [];
   } catch {
-    return defaultTracked;
+    return [];
   }
 }
 
-export function useAuditSample(enabled = true) {
+export function useAuditConsole(enabled = true) {
   const client = useQueryClient();
   const user = useUser().data;
   const userId = user?.id;

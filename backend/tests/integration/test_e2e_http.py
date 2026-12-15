@@ -132,8 +132,7 @@ def test_stats_and_elastic_page_through_the_running_stack(http, token):
     assert stats["storage"]["total_bytes"] > 0 and stats["storage_error"] == ""
     assert stats["uploads"]["slots_max"] == 3
     status, records = call(http, "GET", "/api/elastic/records/?page_size=4", token)
-    assert status == 200, records
-    assert records["source"] == "sample" and len(records["columns"]) == 4 and len(records["results"]) == 4
+    assert status == 503 and records["code"] == "elastic_not_configured"
 
 
 FRONT = os.environ.get("E2E_FRONTEND_URL", "").rstrip("/")

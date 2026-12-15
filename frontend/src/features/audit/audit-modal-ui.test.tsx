@@ -11,10 +11,10 @@ const apiPost = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api-client", () => ({ api: { post: (...args: unknown[]) => apiPost(...args) } }));
 
 const consoleState = vi.hoisted(() => ({
-  data: { source: "elastic", targets: [], audits: [], records: [], comments: {} } as ConsoleData,
+  data: { source: "elastic", targets: [], audits: [] } as ConsoleData,
 }));
-vi.mock("./use-audit-sample", () => ({
-  useAuditSample: () => ({ data: consoleState.data, isAdmin: true, editSubdomain: vi.fn() }),
+vi.mock("./use-audit-console", () => ({
+  useAuditConsole: () => ({ data: consoleState.data, isAdmin: true, editSubdomain: vi.fn() }),
 }));
 
 const target: Target = {
@@ -71,8 +71,6 @@ beforeEach(() => {
     source: "elastic",
     targets: [target],
     audits: [audit],
-    records: [],
-    comments: {},
   };
   apiPost.mockReset();
   apiPost.mockResolvedValue({ data: "Request completed." });

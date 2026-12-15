@@ -10,7 +10,6 @@ from django.urls import clear_url_caches
 pytestmark = pytest.mark.django_db
 
 EXPECTED_OPERATIONS = {
-    ("get", "/api/targets/"),
     ("get", "/api/audit/console/"),
     ("get", "/api/audit/records/"),
     ("get", "/api/audit/metadata-summary/"),
@@ -21,11 +20,7 @@ EXPECTED_OPERATIONS = {
     ("patch", "/api/audit/targets/{target_id}/enrichment/"),
     ("patch", "/api/audit/subdomains/{hostname}/login-page/"),
     ("patch", "/api/audit/subdomains/{hostname}/technologies/"),
-    ("get", "/api/audit/outcomes/"),
     ("post", "/api/audit/queue/"),
-    ("post", "/api/audit/sample/queue/"),
-    ("post", "/api/audit/sample/targets/{target_id}/comments/"),
-    ("patch", "/api/audit/sample/targets/{target_id}/comments/{comment_id}/"),
     ("post", "/api/targets/{target_id}/comments/"),
     ("patch", "/api/targets/{target_id}/comments/{comment_id}/"),
     ("get", "/api/health/"),

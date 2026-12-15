@@ -8,8 +8,8 @@ import { RecordList } from "./audit-tables";
 const apiGet = vi.fn();
 vi.mock("@/lib/api-client", () => ({ api: { get: (...args: unknown[]) => apiGet(...args) } }));
 vi.mock("@/lib/auth", () => ({ useUser: () => ({ data: { id: 1, is_superuser: true } }) }));
-vi.mock("./use-audit-sample", () => ({
-  useAuditSample: () => ({ data: { targets: [], source: "elastic" } }),
+vi.mock("./use-audit-console", () => ({
+  useAuditConsole: () => ({ data: { targets: [], source: "elastic" } }),
 }));
 
 it("sends the advanced-search AST to the Elastic records endpoint", async () => {

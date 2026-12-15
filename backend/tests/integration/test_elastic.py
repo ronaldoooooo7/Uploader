@@ -3,21 +3,38 @@
 Both auth methods are exercised: username/password and API key.
 """
 
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import time
 from pathlib import Path
 
 import pytest
-from django.core.management import call_command
 from django.test import override_settings
 
 from elastic import client
-from elastic.sample import SAMPLE_FIELDS, SAMPLE_SIZE, sample_rows
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 
-INDEX = "uploader-sample-it"
+INDEX = "uploader-test-it"
+TEST_FIELDS = ["timestamp", "source", "event", "count"]
+TEST_ROW_COUNT = 250
+TEST_MAPPING = {"properties": {"timestamp": {"type": "date"}, "count": {"type": "integer"}}}
+
+
+def _integration_rows():
+    base = datetime(2026, 11, 1, 0, 0, tzinfo=timezone.utc)
+    return [
+        {
+            "timestamp": (base - timedelta(minutes=i * 15)).isoformat().replace("+00:00", "Z"),
+            "source": "integration",
+            "event": f"event-{i}",
+            "count": i + 1,
+        }
+        for i in range(TEST_ROW_COUNT)
+    ]
+
+
 PASSWORD = os.environ.get("ES_TEST_PASSWORD", "")
 TARGETS = [
     pytest.param(os.environ.get("ES8_URL", ""), id="es8"),
@@ -28,7 +45,6 @@ URL = "/api/elastic/records/"
 
 def base_config(url):
     return {
-        "DATA_SOURCE": "elastic",
         "URL": url,
         "INDEX": INDEX,
         "USERNAME": "elastic",
@@ -37,7 +53,7 @@ def base_config(url):
         "VERIFY_CERTS": True,
         "CA_CERTS": "",
         "TIMEOUT_SECONDS": 15,
-        "FIELDS": list(SAMPLE_FIELDS),
+        "FIELDS": list(TEST_FIELDS),
         "SORT_FIELD": "timestamp",
     }
 
@@ -75,7 +91,23 @@ def target(request):
     wait_until_ready(cfg)
     _record_version(url, client.server_version(cfg))
     with override_settings(ELASTIC=cfg):
-        call_command("elastic_load_sample", "--recreate")
+        try:
+            client.request(cfg, "DELETE", f"/{INDEX}")
+        except client.ElasticError:
+            pass
+        client.request(cfg, "PUT", f"/{INDEX}", {"mappings": TEST_MAPPING})
+        ndjson = []
+        for idx, row in enumerate(_integration_rows(), start=1):
+            ndjson.append(json.dumps({"index": {"_index": INDEX, "_id": f"row-{idx}"}}))
+            ndjson.append(json.dumps(row))
+        bulk = client.request(
+            cfg,
+            "POST",
+            "/_bulk?refresh=wait_for",
+            ("\n".join(ndjson) + "\n").encode(),
+            content_type="application/x-ndjson",
+        )
+        assert not bulk.get("errors")
     api_key = client.request(cfg, "POST", "/_security/api_key", {"name": "uploader-integration-test"})["encoded"]
     return {"cfg": cfg, "api_key": api_key}
 
@@ -85,15 +117,15 @@ def test_first_page_comes_from_elasticsearch(auth_api, settings, target):
     resp = auth_api.get(URL)
     assert resp.status_code == 200, resp.json()
     body = resp.json()
-    assert (body["source"], body["count"], body["count_is_lower_bound"]) == ("elastic", SAMPLE_SIZE, False)
-    assert [c["key"] for c in body["columns"]] == SAMPLE_FIELDS
-    assert body["results"] == sample_rows()[:20]  # newest first by timestamp
+    assert (body["source"], body["count"], body["count_is_lower_bound"]) == ("elastic", TEST_ROW_COUNT, False)
+    assert [c["key"] for c in body["columns"]] == TEST_FIELDS
+    assert body["results"] == _integration_rows()[:20]  # newest first by timestamp
 
 
-def test_paging_matches_the_sample_order(auth_api, settings, target):
+def test_paging_matches_sorted_order(auth_api, settings, target):
     settings.ELASTIC = target["cfg"]
     body = auth_api.get(URL + "?page=3&page_size=50").json()
-    assert body["results"] == sample_rows()[100:150]
+    assert body["results"] == _integration_rows()[100:150]
     assert auth_api.get(URL + "?page=6&page_size=50").json()["results"] == []
 
 
@@ -101,7 +133,7 @@ def test_api_key_authentication(auth_api, settings, target):
     settings.ELASTIC = {**target["cfg"], "USERNAME": "", "PASSWORD": "", "API_KEY": target["api_key"]}
     resp = auth_api.get(URL + "?page_size=5")
     assert resp.status_code == 200, resp.json()
-    assert resp.json()["results"] == sample_rows()[:5]
+    assert resp.json()["results"] == _integration_rows()[:5]
 
 
 @pytest.mark.parametrize(

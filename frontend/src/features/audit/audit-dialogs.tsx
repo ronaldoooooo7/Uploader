@@ -26,7 +26,7 @@ import { NavLink } from "react-router-dom";
 import { paths } from "@/config/paths";
 import { api } from "@/lib/api-client";
 import { ApiError } from "@/lib/api-error";
-import { useAuditSample, type Enrichment } from "./use-audit-sample";
+import { useAuditConsole, type Enrichment } from "./use-audit-console";
 import { describeError } from "@/lib/api-error";
 import { auditTimestamp, countryLabel, type Target, type Tech, type Subdomain } from "./inventory";
 import { CopyValue } from "./copy-value";
@@ -58,7 +58,7 @@ export function QueueDialog({
 }) {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
-  const { isAdmin, data } = useAuditSample(open);
+  const { isAdmin, data } = useAuditConsole(open);
   const { message } = App.useApp();
   const groups = targets
     .map((t) => ({
@@ -76,9 +76,7 @@ export function QueueDialog({
           ?.recordCount
       : undefined;
   const recordCount = (domain: string, page: { loginPage: string | null; recordCount?: number | null }) =>
-    page.recordCount ??
-    snapshotPageRecordCount(domain, page.loginPage) ??
-    data.records.filter((item) => item.target === domain && item.url === page.loginPage).length;
+    page.recordCount ?? snapshotPageRecordCount(domain, page.loginPage) ?? 0;
   const isPageSelectable = (domain: string, page: { loginPage: string; recordCount?: number | null }) =>
     recordCount(domain, page) > 0;
   const selectableNames = groups.flatMap((t) =>
@@ -507,7 +505,7 @@ export function QueueDialog({
 }
 
 export function ProfileEditor({ target }: { target: Target }) {
-  const { editTarget, data, isAdmin } = useAuditSample();
+  const { editTarget, data, isAdmin } = useAuditConsole();
   const suggestionId = useId();
   const [open, set] = useState(false);
   const [error, setError] = useState("");
@@ -657,7 +655,7 @@ function NationalityLabel({ value }: { value: string | null }) {
 }
 
 export function SubdomainEditor({ sub, kind }: { sub: Subdomain; kind: "url" | "tech" }) {
-  const { editSubdomain, data } = useAuditSample();
+  const { editSubdomain, data } = useAuditConsole();
   const [open, set] = useState(false);
   const [url, setUrl] = useState("");
   const [techs, setTechs] = useState<Tech[]>([]);
@@ -900,16 +898,15 @@ export function CopyValues({ values }: { values: string[] }) {
   return <Typography.Text copyable={{ text: values.join("\n") }}>Copy all</Typography.Text>;
 }
 
-export function Comments({ target, sub }: { target: Target; sub: Subdomain }) {
-  const { data, isAdmin } = useAuditSample();
+export function Comments({ sub }: { target?: Target; sub: Subdomain }) {
+  const { isAdmin } = useAuditConsole();
   const { message } = App.useApp();
   const [open, set] = useState(false);
   const [draft, setDraft] = useState("");
   const [author, setAuthor] = useState("Alex Mercer");
   const [edit, setEdit] = useState("");
-  const initial = data.comments[target.domain + "::" + sub.subdomain] ?? [];
   const query = useSubdomainComments(sub.subdomain, open);
-  const comments = query.data?.results ?? initial;
+  const comments = query.data?.results ?? [];
   return (
     <>
       <Button
@@ -921,7 +918,7 @@ export function Comments({ target, sub }: { target: Target; sub: Subdomain }) {
           setAuthor("Alex Mercer");
         }}
       >
-        {initial.length ? "Comments (" + initial.length + ")" : "Add"}
+        {comments.length ? "Comments (" + comments.length + ")" : "Add"}
       </Button>
       <Modal
         open={open}
@@ -960,7 +957,7 @@ export function Comments({ target, sub }: { target: Target; sub: Subdomain }) {
         <Form
           layout="vertical"
           onFinish={async () => {
-            const url = "/audit/sample/targets/" + encodeURIComponent(target.domain) + "/comments/";
+            const url = "/targets/0/comments/";
             message.info(
               isAdmin
                 ? await readOnlyWrite(
@@ -1005,24 +1002,15 @@ export function Comments({ target, sub }: { target: Target; sub: Subdomain }) {
 }
 
 export function QuickProfiles() {
-  const { data, tracked, setTracked, isAdmin } = useAuditSample();
+  const { data, tracked, setTracked, isAdmin } = useAuditConsole();
   const [open, set] = useState(false);
   const [selected, select] = useState(tracked);
   const [search, searchFor] = useState("");
-  const latest = Math.max(...data.records.map((r) => Date.parse(r.validatedAt ?? r.discoveredAt ?? "")));
   const domains = [...new Set(data.audits.map((j) => j.target))].sort().map((domain) => {
     const stages = data.audits.filter((j) => j.target === domain).map((j) => j.stage);
     return {
       domain,
       stage: stages.includes("running") ? "running" : stages.includes("queued") ? "queued" : "done",
-      count: data.records.filter(
-        (r) =>
-          r.target === domain &&
-          r.status === "valid" &&
-          r.validatedAt &&
-          Date.parse(r.validatedAt) >= latest - 7 * 86400000,
-      ).length,
-      total: data.records.filter((r) => r.target === domain && r.status === "valid").length,
     };
   });
   return (
@@ -1060,7 +1048,7 @@ export function QuickProfiles() {
                                   : "#047857",
                           }}
                         />
-                        {t.domain} {data.source === "sample" && "(" + t.count + " valid)"}
+                        {t.domain}
                       </NavLink>
                     </Tag>
                   ))}
@@ -1123,8 +1111,7 @@ export function QuickProfiles() {
             { title: "Audit Stage", dataIndex: "stage" },
             {
               title: "Valid (Last 7d)",
-              render: (_, row) =>
-                data.source === "sample" ? row.count + " valid (" + row.total + " total)" : "\u2014",
+              render: () => "\u2014",
             },
           ]}
         />

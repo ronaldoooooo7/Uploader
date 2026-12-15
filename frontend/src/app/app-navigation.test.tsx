@@ -30,10 +30,8 @@ it("navigates from upload history to the four audit pages as a regular user", as
       case "/audit/console/":
         return {
           data: {
-            source: "sample",
-            records: [],
+            source: "elastic",
             audits: [],
-            comments: {},
             targets: [
               {
                 domain: "shopnova.com",
@@ -60,7 +58,7 @@ it("navigates from upload history to the four audit pages as a regular user", as
         };
       case "/audit/records/":
       case "/audit/jobs/":
-        return { data: { source: "sample", count: 0, results: [] } };
+        return { data: { source: "elastic", count: 0, results: [] } };
       case "/audit/targets/":
         return { data: { count: 1, results: [target] } };
       case "/audit/targets/shopnova.com/":

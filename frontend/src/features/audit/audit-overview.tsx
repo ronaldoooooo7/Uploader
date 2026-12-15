@@ -28,17 +28,16 @@ import { Detail, TargetLink } from "./audit-grid";
 import { auditTimestamp, href, inPeriod, processingTime, stageAt } from "./inventory";
 
 import { StatusDonut, TrendChart } from "./trend-chart";
-import { SamplePassword, Screenshots } from "./audit-tables";
+import { CredentialPassword, Screenshots } from "./audit-tables";
 
-import { useAuditSample } from "./use-audit-sample";
+import { useAuditConsole } from "./use-audit-console";
 const day = 86400000;
-// Anchor relative ranges to the sample snapshot so they remain useful after deployment.
 export function AuditOverview() {
   const { message } = App.useApp();
   const {
-    data: { records, audits, targets, source },
+    data: { audits, targets },
     refresh,
-  } = useAuditSample();
+  } = useAuditConsole();
   const [seconds, setSeconds] = useState(30);
   const [updated, setUpdated] = useState(() => new Date());
   useEffect(() => {
@@ -50,14 +49,7 @@ export function AuditOverview() {
     }, seconds * 1000);
     return () => clearInterval(id);
   }, [seconds, refresh]);
-  const live = source === "elastic";
-  const end = live
-    ? updated.getTime()
-    : (Math.max(
-        0,
-        ...records.map((r) => Date.parse(r.validatedAt ?? r.discoveredAt ?? "") || 0),
-        ...audits.map((j) => Date.parse(processingTime(j) ?? "")),
-      ) || updated.getTime()) + 1;
+  const end = updated.getTime();
 
   const [params, setParams] = useSearchParams();
   const target = params.get("target") ?? "";
@@ -90,10 +82,6 @@ export function AuditOverview() {
       (!target || t.domain.includes(target.toLowerCase())) &&
       (!sensitivity || t.subdomains.some((s) => (s.sensitivity || "Not detected") === sensitivity)),
   );
-  const filtered = records.filter(
-    (r) =>
-      (!target || r.target.includes(target.toLowerCase())) && (!sensitivity || r.sensitivity === sensitivity),
-  );
   const jobs = audits.filter(
     (j) =>
       (!target || j.target.includes(target.toLowerCase())) && (!sensitivity || j.sensitivity === sensitivity),
@@ -107,7 +95,7 @@ export function AuditOverview() {
   const targetParams = exactTarget ? { target, q: "" } : { target: "", q: target };
   const recordHref = (status: string, extra: Record<string, string> = {}) =>
     href(paths.app.records.path, {
-      ...(live ? { domainContains: target } : targetParams),
+      domainContains: target,
       sensitivity,
       status,
       ...extra,
@@ -117,7 +105,6 @@ export function AuditOverview() {
   const targetHref = (extra: Record<string, string> = {}) =>
     href(paths.app.targets.path, { ...targetParams, sensitivity, loginPages: "all", ...extra });
   const range = { from: new Date(start).toISOString(), until: new Date(end).toISOString() };
-  const valid = filtered.filter((r) => r.status === "valid");
   const currentMonth = new Date(end);
   const buckets = Array.from({ length: bucketCount }, (_, i) => {
     const index = i + 1 - bucketCount;
@@ -127,13 +114,12 @@ export function AuditOverview() {
     const until = new Date(
       grouping === "Monthly" ? Math.min(end, month(index + 1)) : end + index * width,
     ).toISOString();
-    const processed = filtered.filter((r) => inPeriod(r.validatedAt, from, until));
     const at = (stage: string) => jobs.filter((j) => stageAt(j, until) === stage).length;
     return {
       from,
       until,
-      processed: processed.length,
-      valid: processed.filter((r) => r.status === "valid").length,
+      processed: 0,
+      valid: 0,
       jobs: jobs.filter((j) => inPeriod(processingTime(j), from, until)).length,
       queued: at("queued"),
       running: at("running"),
@@ -147,7 +133,7 @@ export function AuditOverview() {
     ...(sensitivity ? { sensitivity } : {}),
   });
   for (const edge of [...dates, range.until]) summaryParams.append("edge", edge);
-  const summary = useMetadataSummary(summaryParams, live);
+  const summary = useMetadataSummary(summaryParams, true);
   const metrics = summary.data;
   const latestMetadata = useAuditRecords(
     new URLSearchParams({
@@ -157,15 +143,9 @@ export function AuditOverview() {
       ...(target ? { domainContains: target } : {}),
       ...(sensitivity ? { sensitivity } : {}),
     }),
-    live,
+    true,
   );
-  const latest = live
-    ? (latestMetadata.data?.results ?? [])
-    : [...valid]
-        .sort((a, b) =>
-          (b.validatedAt ?? b.discoveredAt ?? "").localeCompare(a.validatedAt ?? a.discoveredAt ?? ""),
-        )
-        .slice(0, 5);
+  const latest = latestMetadata.data?.results ?? [];
   buckets.forEach((bucket, i) => {
     const trend = metrics?.timeline[i];
     if (trend) {
@@ -173,18 +153,17 @@ export function AuditOverview() {
       bucket.valid = trend.valid;
     }
   });
-  const totals = (status: "valid" | "invalid" | "untried" | "unknown") =>
-    metrics?.[status] ?? filtered.filter((r) => r.status === status).length;
-  const recordTotal = metrics?.total ?? filtered.length;
+  const totals = (status: "valid" | "invalid" | "untried" | "unknown") => metrics?.[status] ?? 0;
+  const recordTotal = metrics?.total ?? 0;
   const statusLabels =
-    live && totals("unknown") > 0
+    totals("unknown") > 0
       ? (["valid", "invalid", "untried", "unknown"] as const)
       : (["valid", "invalid", "untried"] as const);
   const targetMetrics = scopedTargets.map((t) => ({
     domain: t.domain,
-    records: filtered.filter((r) => r.target === t.domain).length,
-    valid: valid.filter((r) => r.target === t.domain).length,
-    checked: filtered.filter((r) => r.target === t.domain && r.status !== "untried").length,
+    records: 0,
+    valid: 0,
+    checked: 0,
     pages: loginPages.filter((p) => p.domain === t.domain).length,
     subdomains: t.subdomains.length,
   }));
@@ -202,12 +181,9 @@ export function AuditOverview() {
   const checked = totals("valid") + totals("invalid");
   const screenshotCount = jobs.filter((job) => job.screenshots.length).length;
   const percent = (n: number, base: number) => ((100 * n) / (base || 1)).toFixed(1) + "%";
-  const opened = scopedTargets.map((t) => t.discoveredAt),
-    discovered = filtered.map((r) => r.discoveredAt);
+  const opened = scopedTargets.map((t) => t.discoveredAt);
   const newTargets = opened.filter((date) => inPeriod(date, range.from, range.until)).length;
-  const newRecords =
-    metrics?.periods.current ??
-    (live ? null : discovered.filter((date) => inPeriod(date, range.from, range.until)).length);
+  const newRecords = metrics?.periods.current ?? null;
   const techVersions = (name: string, category: string) =>
     scopedTargets.flatMap((t) =>
       t.technologies
@@ -244,7 +220,7 @@ export function AuditOverview() {
   );
   return (
     <Flex vertical gap={16}>
-      {live && summary.isError && (
+      {summary.isError && (
         <Alert
           type="error"
           showIcon
@@ -360,26 +336,17 @@ export function AuditOverview() {
           },
           {
             label: "Credential records",
-            value: live && !metrics ? "\u2014" : recordTotal,
+            value: !metrics ? "\u2014" : recordTotal,
             url: recordHref(""),
-            delta: metrics
-              ? delta(metrics.periods.current, metrics.periods.previous)
-              : live
-                ? ""
-                : periodChange(discovered),
+            delta: metrics ? delta(metrics.periods.current, metrics.periods.previous) : "",
             sub: formatCount(checked) + " checked / " + formatCount(totals("untried")) + " untried",
           },
           {
             label: "Valid credentials",
-            value: live && !metrics ? "\u2014" : totals("valid"),
+            value: !metrics ? "\u2014" : totals("valid"),
             url: recordHref("valid"),
-            delta: metrics
-              ? delta(metrics.periods.valid_current, metrics.periods.valid_previous)
-              : live
-                ? ""
-                : periodChange(valid.map((r) => r.validatedAt)),
-            sub:
-              live && !metrics ? "Metadata unavailable" : percent(totals("valid"), checked) + " of checked",
+            delta: metrics ? delta(metrics.periods.valid_current, metrics.periods.valid_previous) : "",
+            sub: !metrics ? "Metadata unavailable" : percent(totals("valid"), checked) + " of checked",
           },
           {
             label: "Audits pipeline",
@@ -415,9 +382,7 @@ export function AuditOverview() {
                       inPeriod(date, new Date(start - days * day).toISOString(), range.from),
                     ).length,
                 )
-              : live
-                ? ""
-                : periodChange([...opened, ...discovered]),
+              : "",
             sub:
               "+" +
               formatCount(newTargets) +
@@ -671,9 +636,9 @@ export function AuditOverview() {
             {
               title: "Username",
               render: (_, row) =>
-                row.username ? <CopyValue label="Sample username" value={row.username} /> : "\u2014",
+                row.username ? <CopyValue label="Username" value={row.username} /> : "\u2014",
             },
-            { title: "Password", render: (_, r) => <SamplePassword record={r} /> },
+            { title: "Password", render: (_, r) => <CredentialPassword record={r} /> },
             {
               title: "Screenshots",
               render: (_, r) => <Screenshots job={jobs.find((j) => j.loginPage === r.url)} />,
@@ -694,7 +659,7 @@ export function AuditOverview() {
           ] as const
         ).map(([key, label]) => {
           const rankSource =
-            live && key !== "pages"
+            key !== "pages"
               ? ((key === "records" ? metrics?.top_records : metrics?.top_valid) ?? []).map((row) => ({
                   ...row,
                   pages: 0,

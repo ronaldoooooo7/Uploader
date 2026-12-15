@@ -25,7 +25,7 @@ class _Column(serializers.Serializer):
 
 
 class RecordsSerializer(serializers.Serializer):
-    source = serializers.ChoiceField(choices=["sample", "elastic"])
+    source = serializers.ChoiceField(choices=["elastic"])
     columns = _Column(many=True)
     count = serializers.IntegerField()
     count_is_lower_bound = serializers.BooleanField(help_text="True when there are more than 10 000 documents.")

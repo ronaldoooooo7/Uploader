@@ -79,11 +79,8 @@ point at `http://127.0.0.1:8080`. Uploader listens on `127.0.0.1:8000` and Engin
 service and the `uploader_manual_review` database. Uploader uses the `public` schema and Engine
 uses the `engine` schema. Set Engine's database connection option to `-csearch_path=engine`.
 
-Leave `ALLOW_TEST_FIXTURES=false` for manual runs. Automated tests may enable fixture data in
-their isolated test environment.
-
 Set `ENGINE_BASE_URL` to Engine's origin (omit `/api`) and `ENGINE_API_KEY` to a key
-configured in Engine's `API_KEYS`. Set these in the Uploader root `.env` for native runs or
+configured in Engine's `API_KEYS`. Set these in `.env.local` for native runs or
 `.env.docker` for Compose. Restart the Uploader backend after changing the settings. The service key
 is used only by the backend. `ENGINE_TIMEOUT_SECONDS` sets the timeout for individual calls.
 

@@ -2,7 +2,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 
 import { api } from "@/lib/api-client";
 import { useUser } from "@/lib/auth";
-import type { ConsoleData, Inventory, Job, SampleRecord, Target } from "../inventory";
+import type { ConsoleData, CredentialRecord, Job, SubdomainComment, Target } from "../inventory";
 import { withServerSearch } from "../server-search";
 
 type MetadataRank = { domain: string; records: number; valid: number; checked: number };
@@ -41,7 +41,7 @@ export const consoleOptions = (id?: number) =>
 
 export function useAuditRecords(params: URLSearchParams, enabled: boolean) {
   const id = useUser().data?.id;
-  // Both sources use the same AST; the backend compiles it to SQL (sample) or an ES query (elastic).
+  // The backend compiles the AST into an Elasticsearch query.
   const request = withServerSearch(params, "records");
   for (const [key, alias] of [
     ["from", "start"],
@@ -59,7 +59,7 @@ export function useAuditRecords(params: URLSearchParams, enabled: boolean) {
         await api.get<{
           source: ConsoleData["source"];
           count: number;
-          results: SampleRecord[];
+          results: CredentialRecord[];
           elapsedMs?: number;
         }>("/audit/records/", { params: request, signal })
       ).data,
@@ -115,7 +115,7 @@ export function useSubdomainComments(hostname: string, enabled: boolean) {
     enabled: enabled && id !== undefined,
     queryFn: async ({ signal }) =>
       (
-        await api.get<{ results: Inventory["comments"][string] }>(
+        await api.get<{ results: SubdomainComment[] }>(
           "/audit/subdomains/" + encodeURIComponent(hostname) + "/comments/",
           { signal },
         )
