@@ -151,6 +151,7 @@ def test_credential_records_table_with_mock_elasticsearch(monkeypatch, settings)
     def search(config, method, path, body):
         assert (method, path) == ("POST", "/test-credential-records/_search")
         assert (body["from"], body["size"]) == (0, 1)
+        assert body["track_total_hits"] is True
         assert body["query"]["bool"]["filter"]
         return {"hits": {"total": {"value": 2}, "hits": [{
             "_id": "test-record-1",
@@ -170,6 +171,23 @@ def test_credential_records_table_with_mock_elasticsearch(monkeypatch, settings)
     assert (row["username"], row["password"], row["status"]) == (
         "unit-test-user", "synthetic-test-value", "uncheck",
     )
+
+
+def test_credential_records_count_exceeds_max_result_window(monkeypatch, settings):
+    settings.CREDENTIAL_ELASTIC_INDEX = "test-credential-records"
+
+    def search(config, method, path, body):
+        assert body["track_total_hits"] is True
+        return {"hits": {"total": {"value": 535_512, "relation": "eq"}, "hits": [{
+            "_id": "r1",
+            "_source": {"domain": "x.com", "url": "http://x.com", "username": "u",
+                         "password": "***", "bruteforce_status": "uncheck"},
+        }]}}
+
+    monkeypatch.setattr("audit_inventory.elastic_metadata.request", search)
+    page = get_table(CredentialRecords, {"page_size": 20})
+    assert page["count"] == 535_512
+    assert len(page["results"]) == 1
 
 
 def test_offline_technology_table_with_mock_engine(engine_catalog):

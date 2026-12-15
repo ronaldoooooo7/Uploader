@@ -98,7 +98,7 @@ def read_metadata(page, size, filters, ordering, advanced=None):
         "_source": list(FIELDS),
         "from": offset if limit else 0,
         "size": limit,
-        "track_total_hits": MAX_RESULT_WINDOW,
+        "track_total_hits": True,
         "query": {"bool": {"filter": clauses}},
         "sort": [{field: {"order": direction, "unmapped_type": field_type, "missing": "_last"}},
                  {"record_hash.keyword": {"order": "asc", "unmapped_type": "keyword"}}],
@@ -128,7 +128,7 @@ def read_metadata(page, size, filters, ordering, advanced=None):
             )
             metadata.update(id=sha256(str(hit["_id"]).encode()).hexdigest(), url=public_url(source.get("url")))
             rows.append(metadata)
-        return min(int(count), MAX_RESULT_WINDOW), rows if limit else []
+        return int(count), rows if limit else []
     except (KeyError, TypeError, ValueError) as exc:
         raise ElasticError("Unexpected audit metadata response from Elasticsearch.") from exc
 
