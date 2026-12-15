@@ -95,7 +95,7 @@ const fields = {
     "Sensitivity low",
     "Sensitivity not_detected",
   ],
-  records: [...shared, "URL", "Username", "Audit status", "Subdomain"],
+  records: [...shared, "URL", "Username", "Audit status", "Subdomain", "Port", "Modified"],
 };
 
 const condition = (column: string, operator: string, value: string, value2?: string) => ({

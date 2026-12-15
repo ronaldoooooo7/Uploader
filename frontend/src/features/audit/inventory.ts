@@ -54,6 +54,10 @@ export type SampleRecord = {
   status: string | null;
   discoveredAt: string | null;
   validatedAt: string | null;
+  /** Elastic index fields (live mode only). */
+  suffix?: string | null;
+  port?: string | null;
+  modifiedAt?: string | null;
 };
 export type Job = {
   id: string;
