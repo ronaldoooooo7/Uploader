@@ -15,6 +15,22 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-15 — Credential records: exact total count beyond 10 000
+
+### Fixed
+- **Credential Records "Showing 1–20 of 10000 records" now shows the true total (owner report, 2026-12-15):**
+  - `backend/audit_inventory/elastic_metadata.py`: `read_metadata` sends `track_total_hits: true` (was capped at `MAX_RESULT_WINDOW` = 10 000) and returns the exact hit count instead of `min(count, MAX_RESULT_WINDOW)`. Paging depth is still limited to `MAX_RESULT_WINDOW` by Elasticsearch itself, which is unchanged.
+  - Added `test_credential_records_count_exceeds_max_result_window` and an assertion on `track_total_hits` in `backend/tests/unit/test_engine_audit_tables.py`.
+
+### Tests
+- `pytest tests/unit/test_engine_audit_tables.py tests/unit/test_audit_console.py` — 14 passed.
+- Verified against live ES: `/api/audit/records/` now reports 535 512 (was 10 000).
+
+### Next
+- Owner: approve merge into `develop` and push.
+
+---
+
 ## 2026-12-14 — Credential records: show all live Elastic index fields as columns
 
 ### Changed
