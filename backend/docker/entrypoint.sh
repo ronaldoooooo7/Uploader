@@ -8,9 +8,6 @@ case "${1:-web}" in
   web)
     python manage.py wait_for_services
     python manage.py migrate --noinput
-    if [ "${CREDENTIAL_DATA_SOURCE:-sample}" = sample ]; then
-      python manage.py seed_audit_sample
-    fi
     python manage.py ensure_admin
     python manage.py ensure_bucket
     python manage.py collectstatic --noinput --verbosity 0

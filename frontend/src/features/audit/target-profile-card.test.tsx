@@ -21,9 +21,9 @@ vi.mock("./api/get-console", () => ({
   useSubdomainComments: () => ({ data: { results: [] }, isFetching: false }),
 }));
 
-vi.mock("./use-audit-sample", () => ({
-  useAuditSample: () => ({
-    data: { source: "elastic", targets: [], audits: [], records: [], comments: {} },
+vi.mock("./use-audit-console", () => ({
+  useAuditConsole: () => ({
+    data: { source: "elastic", targets: [], audits: [] },
     isAdmin: true,
     editTarget: vi.fn(),
   }),

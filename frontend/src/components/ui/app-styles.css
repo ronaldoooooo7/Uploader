@@ -616,18 +616,18 @@ nav[aria-label="Target breadcrumb"] {
   border-radius: 2px;
   margin-right: 5px;
 }
-.sample-trend-chart {
+.audit-trend-chart {
   display: block;
   width: 100%;
   margin-top: 12px;
 }
-.sample-trend-chart a:focus-visible circle,
-.sample-trend-chart a:focus-visible rect,
-.sample-donut a:focus-visible circle {
+.audit-trend-chart a:focus-visible circle,
+.audit-trend-chart a:focus-visible rect,
+.audit-donut a:focus-visible circle {
   stroke: #0f172a;
   stroke-width: 3;
 }
-.sample-donut {
+.audit-donut {
   display: block;
   width: 116px;
   max-width: 100%;

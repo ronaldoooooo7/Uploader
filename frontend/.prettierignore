@@ -1,4 +1,3 @@
 dist
 node_modules
 package-lock.json
-src/features/audit/sample/inventory.json

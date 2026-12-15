@@ -2,10 +2,10 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { renderWithProviders } from "@/testing/test-utils";
 import { queryLanguage } from "./query-language";
-import { SamplePassword } from "./audit-tables";
+import { CredentialPassword } from "./audit-tables";
 import { withServerSearch } from "./server-search";
 
-describe("reference filters and sample outcomes", () => {
+describe("audit queries and credential password display", () => {
   const columns = {
     name: { label: "Name", type: "string", getValue: (r: { name: string; count: number }) => r.name },
     count: { label: "Count", type: "number", getValue: (r: { name: string; count: number }) => r.count },
@@ -26,10 +26,10 @@ describe("reference filters and sample outcomes", () => {
     expect(queryLanguage.parseManualQuery("name !", columns).ok).toBe(false);
     expect(queryLanguage.parseManualQuery("unknown = 1", columns).ok).toBe(false);
   });
-  it("displays only supplied synthetic sample values and has no reveal action", () => {
+  it("displays supplied credential password values with no reveal action", () => {
     const metadata = {
-      id: "sample",
-      target: "sample.example",
+      id: "rec-1",
+      target: "fixture.example",
       subdomain: null,
       url: "",
       sensitivity: null,
@@ -39,11 +39,11 @@ describe("reference filters and sample outcomes", () => {
     };
     renderWithProviders(
       <>
-        <SamplePassword record={{ ...metadata, password: "sample-REC-1" }} />
-        <SamplePassword record={metadata} />
+        <CredentialPassword record={{ ...metadata, password: "cred-value-1" }} />
+        <CredentialPassword record={metadata} />
       </>,
     );
-    expect(screen.getByText("sample-REC-1")).toBeVisible();
+    expect(screen.getByText("cred-value-1")).toBeVisible();
     expect(screen.getByLabelText("Password unavailable")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Reveal" })).toBeNull();
   });

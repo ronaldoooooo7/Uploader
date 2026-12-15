@@ -3,14 +3,12 @@ import { DetailTable } from "./audit-grid";
 import {
   Segmented,
   Alert,
-  AutoComplete,
   Button,
   Checkbox,
   Collapse,
-  Input,
   Card,
   Flex,
-  Modal,
+  Input,
   Popover,
   Progress,
   Row,
@@ -34,11 +32,11 @@ import {
   matchCount,
   type Target,
   type Job,
-  type SampleRecord,
+  type CredentialRecord,
 } from "./inventory";
 
 import { Comments, CopyValues, ProfileEditor, QueueDialog, SubdomainEditor } from "./audit-dialogs";
-import { useAuditSample } from "./use-audit-sample";
+import { useAuditConsole } from "./use-audit-console";
 import { useAuditPage, useAuditRecords, useAuditTarget } from "./api/get-console";
 import { CopyValue } from "./copy-value";
 function recordLink(target: string, status = "", url = "") {
@@ -184,7 +182,6 @@ export function TargetList() {
   const scoped = params.get("loginPages") !== "all";
   const page = useAuditPage<Target>("targets", params, true, 20);
   const targets = page.data?.results ?? [];
-  const sample = page.data?.source === "sample";
   const recordCount = (target: Target) => target.recordCount ?? 0;
   const [selected, setSelected] = useState<Target[]>([]);
   return (
@@ -207,11 +204,6 @@ export function TargetList() {
             title: "Technology categories",
             value: (t) => unique(t.technologies.map((v) => v.category)).join(", "),
           },
-          ...(sample ? levels : []).map((level) => ({
-            title: "Sensitivity " + level.toLowerCase().replace(" ", "_"),
-            value: (t: Target) =>
-              t.subdomains.filter((s) => (s.sensitivity ?? "Not detected") === level).length,
-          })),
         ]}
         rows={targets}
         remote={{
@@ -222,7 +214,6 @@ export function TargetList() {
             "Target (domain)": "domain",
             "Record Count": "record_count",
             Suffix: "suffix",
-            ...(sample ? { Sensitivity: "sensitivity_score" } : {}),
             Business: "business",
             Nationality: "nationality",
             Language: "language",
@@ -281,7 +272,6 @@ export function TargetList() {
               Enriched data <Tag>{page.data?.count ?? 0}</Tag>
             </Checkbox>
             <CategoryFilter targets={targets} />
-            {sample && <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />}
             <FilterSelect
               label="Technology"
               name="technology"
@@ -298,7 +288,7 @@ export function TargetList() {
           },
           {
             title: "Record Count",
-            searchable: sample,
+            searchable: false,
             value: recordCount,
             match: (t, term) => matchCount(recordCount(t), term),
             render: (t) => (
@@ -310,26 +300,11 @@ export function TargetList() {
           },
           {
             title: "Sensitivity",
-            searchable: sample,
+            searchable: false,
             value: (t) => unique(t.subdomains.map((s) => s.sensitivity || "Not detected")).join(", "),
             match: matchesSensitivity,
             compare: (a, b) => sensitivityScore(a) - sensitivityScore(b),
-            render: (t) =>
-              sample ? (
-                <Space wrap>
-                  {sensitivityCounts(t).map((count, index) => (
-                    <Tag
-                      key={levels[index]}
-                      title={levels[index] + ": " + count}
-                      color={count ? ["red", "gold", "cyan", "default"][index] : undefined}
-                    >
-                      {["High", "Med", "Low", "N/D"][index]} {count}
-                    </Tag>
-                  ))}
-                </Space>
-              ) : (
-                "\u2014"
-              ),
+            render: () => "\u2014",
           },
           { title: "Business", value: (t) => t.business ?? "", render: (t) => t.business || "\u2014" },
           {
@@ -355,7 +330,7 @@ export function TargetList() {
           { title: "Language", value: (t) => t.language ?? "", render: (t) => t.language || "\u2014" },
           {
             title: "Suffix",
-            searchable: sample,
+            searchable: false,
             value: (t) => t.suffix,
             render: (t) => (t.suffix ? <Tag>{t.suffix}</Tag> : "\u2014"),
           },
@@ -364,11 +339,11 @@ export function TargetList() {
     </>
   );
 }
-export function SamplePassword({
+export function CredentialPassword({
   record,
-  label = "Sample password",
+  label = "Password",
 }: {
-  record: SampleRecord;
+  record: CredentialRecord;
   label?: string;
 }) {
   if (!record.password) return <span aria-label="Password unavailable">&mdash;</span>;
@@ -376,11 +351,9 @@ export function SamplePassword({
 }
 
 export function RecordList() {
-  const { targets, source: consoleSource } = useAuditSample().data;
+  const { targets } = useAuditConsole().data;
   const [p, setParams] = useSearchParams();
-  const enrichedKeys = ["business", "company", "nationality", "language"] as const;
   const remote = useAuditRecords(p, true);
-  const source = remote.data?.source ?? consoleSource;
   return (
     <>
       {remote.isError && (
@@ -390,7 +363,7 @@ export function RecordList() {
           action={<Button onClick={() => void remote.refetch()}>Retry</Button>}
         />
       )}
-      <AuditGrid<SampleRecord>
+      <AuditGrid<CredentialRecord>
         title="Credential records"
         advanced
         initialRuleField="Username"
@@ -402,7 +375,7 @@ export function RecordList() {
           total: remote.data?.count ?? 0,
           elapsedMs: remote.data?.elapsedMs,
           loading: remote.isFetching,
-          hideColumnFilters: source === "elastic",
+          hideColumnFilters: true,
           ordering: {
             "Target (domain)": "target",
             URL: "url",
@@ -410,46 +383,18 @@ export function RecordList() {
             "Audit status": "status",
             Username: "username",
             Password: "password",
-            ...(source === "elastic"
-              ? {
-                  Created: "discoveredAt",
-                  Modified: "modifiedAt",
-                  Suffix: "suffix",
-                  Subdomain: "subdomain",
-                  Port: "port",
-                }
-              : {}),
+            Created: "discoveredAt",
+            Modified: "modifiedAt",
+            Suffix: "suffix",
+            Subdomain: "subdomain",
+            Port: "port",
           },
         }}
         pageSize={20}
-        extraFields={
-          source === "sample"
-            ? [
-                ...enrichedKeys.map((k) => ({
-                  title: k[0].toUpperCase() + k.slice(1),
-                  value: (r: SampleRecord) => targets.find((t) => t.domain === r.target)?.[k] ?? "",
-                })),
-                {
-                  title: "Technology categories",
-                  value: (r) =>
-                    unique(
-                      targets.find((t) => t.domain === r.target)?.technologies.map((t) => t.category) ?? [],
-                    ).join(", "),
-                },
-                {
-                  title: "Login pages",
-                  value: (r) =>
-                    targets
-                      .find((t) => t.domain === r.target)
-                      ?.loginPages.filter(Boolean)
-                      .join(", ") ?? "",
-                },
-              ]
-            : []
-        }
+        extraFields={[]}
         rows={remote.data?.results ?? []}
         rowKey={(r) => r.id}
-        filters={(draft) => (
+        filters={() => (
           <>
             <FilterSelect label="Target" name="target" values={targets.map((t) => t.domain)} />
             <FilterSelect
@@ -461,56 +406,6 @@ export function RecordList() {
               }
             />
             <FilterSelect label="Sensitivity" name="sensitivity" values={levels} />
-            {source === "sample" && (
-              <>
-                {(["business", "company"] as const).map((key) => {
-                  const label = key.charAt(0).toUpperCase() + key.slice(1);
-                  return (
-                    <label className="grid-filter-field" key={key}>
-                      <span className="grid-filter-label">{label}</span>
-                      <AutoComplete
-                        aria-label={label}
-                        placeholder={"Search " + key}
-                        value={draft.value(key)}
-                        allowClear
-                        filterOption={(term, option) =>
-                          String(option?.value ?? "")
-                            .toLowerCase()
-                            .includes(term.toLowerCase())
-                        }
-                        options={unique(targets.map((target) => target[key] ?? "").filter(Boolean))
-                          .sort()
-                          .map((value) => ({ value }))}
-                        onChange={(value) => draft.edit(key, value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" && !event.nativeEvent.isComposing) draft.apply();
-                        }}
-                      />
-                    </label>
-                  );
-                })}
-                {(["nationality", "language"] as const).map((k) => (
-                  <FilterSelect
-                    key={k}
-                    label={k[0].toUpperCase() + k.slice(1)}
-                    name={k}
-                    values={targets.map((t) => t[k] ?? "")}
-                    formatOption={k === "nationality" ? countryLabel : undefined}
-                  />
-                ))}
-                <CategoryFilter targets={targets} />
-                <label className="grid-filter-field">
-                  <span className="grid-filter-label">Login pages (regex)</span>
-                  <Input
-                    maxLength={160}
-                    value={draft.value("loginRegex")}
-                    aria-label="Login pages (regex)"
-                    onChange={(event) => draft.edit("loginRegex", event.target.value)}
-                    onPressEnter={draft.apply}
-                  />
-                </label>
-              </>
-            )}
             {(["url", "subdomain"] as const)
               .filter((key) => p.has(key))
               .map((key) => (
@@ -538,9 +433,7 @@ export function RecordList() {
             value: (r) => r.target,
             render: (r) => <TargetLink domain={r.target} />,
           },
-          ...(source === "elastic"
-            ? [{ title: "Subdomain", value: (r: SampleRecord) => r.subdomain ?? "" }]
-            : []),
+          { title: "Subdomain", value: (r: CredentialRecord) => r.subdomain ?? "" },
           {
             title: "URL",
             value: (r) => r.url,
@@ -555,13 +448,7 @@ export function RecordList() {
           {
             title: "Password",
             value: () => "",
-            render: (r) => (
-              <SamplePassword
-                key={r.id}
-                record={r}
-                label={source === "elastic" ? "Password" : "Sample password"}
-              />
-            ),
+            render: (r) => <CredentialPassword key={r.id} record={r} label="Password" />,
             width: 210,
           },
           {
@@ -570,24 +457,20 @@ export function RecordList() {
             render: (r) => <Status value={r.sensitivity} />,
           },
           { title: "Audit status", value: (r) => r.status ?? "", render: (r) => <Status value={r.status} /> },
-          ...(source === "elastic"
-            ? [
-                { title: "Suffix", value: (r: SampleRecord) => r.suffix ?? "" },
-                { title: "Port", value: (r: SampleRecord) => r.port ?? "", width: 90 },
-                {
-                  title: "Created",
-                  value: (r: SampleRecord) => r.discoveredAt ?? "",
-                  width: 180,
-                  render: (r: SampleRecord) => auditTimestamp(r.discoveredAt),
-                },
-                {
-                  title: "Modified",
-                  value: (r: SampleRecord) => r.modifiedAt ?? "",
-                  width: 180,
-                  render: (r: SampleRecord) => auditTimestamp(r.modifiedAt),
-                },
-              ]
-            : []),
+          { title: "Suffix", value: (r: CredentialRecord) => r.suffix ?? "" },
+          { title: "Port", value: (r: CredentialRecord) => r.port ?? "", width: 90 },
+          {
+            title: "Created",
+            value: (r: CredentialRecord) => r.discoveredAt ?? "",
+            width: 180,
+            render: (r: CredentialRecord) => auditTimestamp(r.discoveredAt),
+          },
+          {
+            title: "Modified",
+            value: (r: CredentialRecord) => r.modifiedAt ?? "",
+            width: 180,
+            render: (r: CredentialRecord) => auditTimestamp(r.modifiedAt),
+          },
         ]}
       />
     </>
@@ -595,9 +478,9 @@ export function RecordList() {
 }
 export function JobList({ domain }: { domain?: string }) {
   const {
-    data: { audits, records, counts },
+    data: { audits, counts },
     refresh,
-  } = useAuditSample();
+  } = useAuditConsole();
   const [updated, setUpdated] = useState(() => new Date());
   useEffect(() => {
     if (domain) return;
@@ -782,8 +665,7 @@ export function JobList({ domain }: { domain?: string }) {
           { title: "Process End Date", value: (j) => j.endedAt ?? "", render: (j) => auditDate(j.endedAt) },
           {
             title: "Audit records",
-            value: (j) =>
-              j.total ?? records.filter((r) => r.url === j.loginPage && r.target === j.target).length,
+            value: (j) => j.total ?? 0,
             compare: (a, b) => (a.total ?? 0) - (b.total ?? 0) || (a.valid ?? 0) - (b.valid ?? 0),
             width: 260,
             render: (j) => <AuditBuckets job={j} />,
@@ -864,10 +746,10 @@ function BucketPreview({ job, status }: { job: Job; status: string }) {
         }}
         columns={[
           { title: "URL", dataIndex: "url" },
-          { title: "Sensitivity", render: (_, r: SampleRecord) => <Status value={r.sensitivity} /> },
+          { title: "Sensitivity", render: (_, r: CredentialRecord) => <Status value={r.sensitivity} /> },
           { title: "Username", dataIndex: "username" },
-          { title: "Password", render: (_, r: SampleRecord) => <SamplePassword record={r} /> },
-          { title: "Status", render: (_, r: SampleRecord) => <Status value={r.status} /> },
+          { title: "Password", render: (_, r: CredentialRecord) => <CredentialPassword record={r} /> },
+          { title: "Status", render: (_, r: CredentialRecord) => <Status value={r.status} /> },
         ]}
       />
       <Link
@@ -886,82 +768,12 @@ function BucketPreview({ job, status }: { job: Job; status: string }) {
   );
 }
 export function Screenshots({ job }: { job?: Job }) {
-  const [selected, select] = useState<number | null>(null);
   const shots = job?.screenshots ?? [];
   if (!job || !shots.length) return <span>&mdash;</span>;
-  const src = (id: string) =>
-    id.startsWith("SIM-")
-      ? "/audit-sample/simulated-result.svg"
-      : "/audit-sample/screenshots/" + encodeURIComponent(id) + ".svg";
-  const current = selected === null ? undefined : shots[selected];
-  const thumb = (id: string, index: number) => (
-    <button
-      key={id}
-      type="button"
-      className="audit-screenshot-button"
-      aria-label={"Open screenshot " + (index + 1)}
-      aria-pressed={current?.id === id}
-      onClick={() => select(index)}
-    >
-      <img src={src(id)} alt="" width={48} height={32} loading="lazy" />
-    </button>
-  );
-  return (
-    <>
-      <Space size={4}>
-        {shots.slice(0, 2).map((shot, index) => thumb(shot.id, index))}
-        {shots.length > 2 && (
-          <Button size="small" onClick={() => select(2)}>
-            +{shots.length - 2}
-          </Button>
-        )}
-      </Space>
-      {current && selected !== null && (
-        <Modal
-          open
-          title={"Successful-Login Screenshot (" + (selected + 1) + " / " + shots.length + ")"}
-          onCancel={() => select(null)}
-          width={820}
-          footer={
-            <Space wrap>
-              {shots.length > 1 && (
-                <>
-                  <Button disabled={selected === 0} onClick={() => select(selected - 1)}>
-                    &larr; Previous
-                  </Button>
-                  <Button disabled={selected === shots.length - 1} onClick={() => select(selected + 1)}>
-                    Next &rarr;
-                  </Button>
-                </>
-              )}
-              <Button onClick={() => select(null)}>Close</Button>
-            </Space>
-          }
-        >
-          <Typography.Paragraph>{job.loginPage}</Typography.Paragraph>
-          <Typography.Paragraph>
-            User: {current.username} &middot; {date(current.capturedAt)}
-          </Typography.Paragraph>
-          <img
-            className="audit-screenshot-full"
-            src={src(current.id)}
-            alt={"Sample login screen for " + job.subdomain}
-          />
-          {shots.length > 1 ? (
-            <Space wrap>{shots.map((shot, index) => thumb(shot.id, index))}</Space>
-          ) : (
-            <p>
-              {job.target} / {job.subdomain}
-            </p>
-          )}
-        </Modal>
-      )}
-    </>
-  );
+  return <span>{shots.length}</span>;
 }
 
 export function TargetProfile({ domain }: { domain: string }) {
-  const { records, comments } = useAuditSample().data;
   const query = useAuditTarget(domain);
   const [techExpanded, setTechExpanded] = useState(false);
   if (query.isPending) return <Typography.Text>Loading target profile&hellip;</Typography.Text>;
@@ -1225,7 +1037,7 @@ export function TargetProfile({ domain }: { domain: string }) {
           },
           {
             title: "Records",
-            value: (s) => records.filter((r) => r.subdomain === s.subdomain).length,
+            value: (s) => s.recordCount ?? 0,
             render: (s) => {
               const job = targetJobs.find((row) => row.loginPage === s.loginPage);
               return (
@@ -1244,7 +1056,7 @@ export function TargetProfile({ domain }: { domain: string }) {
                       startedAt: null,
                       endedAt: null,
                       screenshots: [],
-                      total: records.filter((r) => r.subdomain === s.subdomain).length,
+                      total: s.recordCount ?? 0,
                     }
                   }
                 />
@@ -1253,22 +1065,13 @@ export function TargetProfile({ domain }: { domain: string }) {
           },
           {
             title: "Comments",
-            value: (s) => comments[domain + "::" + s.subdomain]?.length ?? 0,
-            render: (s) => {
-              const entries = comments[domain + "::" + s.subdomain] ?? [];
-              const latest = entries[0];
-              return (
-                <Flex vertical gap={4} align="start">
-                  <span
-                    className="audit-truncate"
-                    title={latest ? latest.author + ": " + latest.text : undefined}
-                  >
-                    {latest ? latest.author + ": " + latest.text : "No comments"}
-                  </span>
-                  <Comments target={target} sub={s} />
-                </Flex>
-              );
-            },
+            value: () => 0,
+            render: (s) => (
+              <Flex vertical gap={4} align="start">
+                <span className="audit-truncate">No comments</span>
+                <Comments target={target} sub={s} />
+              </Flex>
+            ),
           },
           {
             title: "Audit status",

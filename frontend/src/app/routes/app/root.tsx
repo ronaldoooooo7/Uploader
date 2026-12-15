@@ -31,7 +31,7 @@ function AuthenticatedWorkspace() {
         data
           ? {
               targets: data.counts?.targets ?? data.targets.length,
-              records: data.counts?.records ?? (data.source === "sample" ? data.records.length : undefined),
+              records: data.counts?.records ?? undefined,
               jobs: data.counts?.jobs ?? data.audits.length,
               running: data.counts
                 ? (data.counts.stages.running ?? 0)

@@ -15,11 +15,9 @@ import { UsersRoute } from "./users";
 const account = { id: 7, username: "alex", email: "", is_superuser: false, force_password_change: false };
 // The sidebar console query now runs on every authenticated page.
 const consoleData = {
-  source: "sample",
+  source: "elastic",
   targets: [],
   audits: [],
-  records: [],
-  comments: {},
   counts: { targets: 0, records: 0, jobs: 0, stages: {} },
 };
 const withConsole = (path: string, fallback: unknown) =>

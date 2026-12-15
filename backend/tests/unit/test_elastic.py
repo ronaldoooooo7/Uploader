@@ -1,13 +1,11 @@
-"""Elastic page API: sample data, and the REST connector against a recording HTTP stub.
+"""Elastic page API tested against a recording HTTP stub.
 Real Elasticsearch 8 and 9 are tested in tests/integration/test_elastic.py."""
 
 import base64
 import socket
 
 import pytest
-from django.core.management import CommandError, call_command
 
-from elastic.sample import SAMPLE_FIELDS, SAMPLE_SIZE, sample_rows
 from elastic.services import column_label
 from tests.http_stub import HttpStub
 
@@ -24,34 +22,9 @@ def es_hits(rows, total=None):
 @pytest.fixture
 def es(settings):
     stub = HttpStub().start()
-    settings.ELASTIC = {**settings.ELASTIC, "DATA_SOURCE": "elastic", "URL": stub.url, "INDEX": "events"}
+    settings.ELASTIC = {**settings.ELASTIC, "URL": stub.url, "INDEX": "events"}
     yield stub
     stub.stop()
-
-
-# ---------------------------------------------------------------- sample data
-def test_sample_data_page(auth_api):
-    resp = auth_api.get(URL)
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["source"] == "sample"
-    assert [c["key"] for c in body["columns"]] == SAMPLE_FIELDS
-    assert [c["label"] for c in body["columns"]] == ["Timestamp", "Source", "Event", "Count"]
-    assert (body["count"], body["count_is_lower_bound"], body["page"], body["page_size"]) == (SAMPLE_SIZE, False, 1, 20)
-    assert body["results"] == sample_rows()[:20]
-
-
-def test_sample_data_paging(auth_api):
-    assert auth_api.get(URL + "?page=13&page_size=20").json()["results"] == sample_rows()[240:250]
-    assert auth_api.get(URL + "?page=14&page_size=20").json()["results"] == []
-
-
-def test_sample_rows_are_stable_and_newest_first():
-    rows = sample_rows()
-    assert rows == sample_rows() and len(rows) == SAMPLE_SIZE
-    assert all(set(r) == set(SAMPLE_FIELDS) for r in rows)
-    stamps = [r["timestamp"] for r in rows]
-    assert stamps == sorted(stamps, reverse=True) and len(set(stamps)) == len(stamps)
 
 
 @pytest.mark.parametrize("query", ["?page=0", "?page_size=201", "?page=abc", "?page_size=0"])
@@ -64,14 +37,8 @@ def test_records_need_login(api):
     assert api.get(URL).status_code == 401
 
 
-def test_unknown_data_source(auth_api, settings):
-    settings.ELASTIC = {**settings.ELASTIC, "DATA_SOURCE": "elasticsearch"}
-    resp = auth_api.get(URL)
-    assert resp.status_code == 503 and resp.json()["code"] == "elastic_not_configured"
-
-
 def test_elastic_source_without_index(auth_api, settings):
-    settings.ELASTIC = {**settings.ELASTIC, "DATA_SOURCE": "elastic", "INDEX": ""}
+    settings.ELASTIC = {**settings.ELASTIC, "INDEX": ""}
     resp = auth_api.get(URL)
     assert resp.status_code == 503 and "ELASTIC_INDEX" in resp.json()["detail"]
 
@@ -85,19 +52,20 @@ def test_column_labels(field, label):
 
 # ------------------------------------------------------------- REST connector
 def test_search_request_and_response(auth_api, es):
-    es.respond(200, {"hits": {"total": {"value": 57, "relation": "eq"}, "hits": [{"_source": r} for r in sample_rows()[:5]]}})
+    rows = [{"timestamp": f"2026-11-01T00:0{i}:00Z", "source": "stub", "event": f"ev-{i}", "count": i} for i in range(5)]
+    es.respond(200, {"hits": {"total": {"value": 57, "relation": "eq"}, "hits": [{"_source": r} for r in rows]}})
     resp = auth_api.get(URL + "?page=2&page_size=5")
     assert resp.status_code == 200, resp.json()
     body = resp.json()
     assert (body["source"], body["count"], body["count_is_lower_bound"]) == ("elastic", 57, False)
-    assert body["results"] == sample_rows()[:5]
+    assert body["results"] == rows
     (request,) = es.requests
     assert (request.method, request.path) == ("POST", "/events/_search")
     assert request.json() == {
         "from": 5,
         "size": 5,
         "track_total_hits": 10_000,
-        "_source": SAMPLE_FIELDS,
+        "_source": ["timestamp", "source", "event", "count"],
         "sort": [{"timestamp": {"order": "desc", "unmapped_type": "date"}}],
     }
     assert "Authorization" not in request.headers
@@ -189,45 +157,10 @@ def test_unreachable_elasticsearch(auth_api, settings):
 
 
 def test_uploads_keep_working_when_elastic_is_broken(auth_api, settings):
-    """D34: a broken Elastic setting only affects the Elastic page."""
-    settings.ELASTIC = {**settings.ELASTIC, "DATA_SOURCE": "nonsense"}
+    """D34: a broken Elastic setting only affects Elastic endpoints."""
+    settings.ELASTIC = {**settings.ELASTIC, "INDEX": "", "URL": ""}
     assert auth_api.get("/api/uploads/").status_code == 200
     assert auth_api.get("/api/stats/").status_code == 200
-
-
-# ---------------------------------------------------------- sample loader
-def test_load_sample_creates_index_and_bulk_loads(es):
-    es.queue(200, {"acknowledged": True})  # PUT index
-    es.respond(200, {"errors": False, "items": [{}] * SAMPLE_SIZE})  # _bulk
-    call_command("elastic_load_sample")
-    put, bulk = es.requests
-    assert (put.method, put.path) == ("PUT", "/events")
-    assert put.json()["mappings"]["properties"]["timestamp"]["type"] == "date"
-    assert (bulk.method, bulk.path) == ("POST", "/_bulk?refresh=wait_for")
-    assert bulk.headers["Content-Type"] == "application/x-ndjson"
-    lines = bulk.body.decode().strip().split("\n")
-    assert len(lines) == 2 * SAMPLE_SIZE
-
-
-def test_load_sample_recreate_and_existing_index(es):
-    es.queue(404, {"error": {"type": "index_not_found_exception"}})  # DELETE: nothing to delete
-    es.queue(400, {"error": {"type": "resource_already_exists_exception"}})  # PUT: already there
-    es.respond(200, {"errors": False, "items": []})
-    call_command("elastic_load_sample", "--recreate")
-    assert [r.method for r in es.requests] == ["DELETE", "PUT", "POST"]
-
-
-def test_load_sample_reports_rejected_rows(es):
-    es.queue(200, {"acknowledged": True})
-    es.respond(200, {"errors": True, "items": []})
-    with pytest.raises(CommandError, match="rejected"):
-        call_command("elastic_load_sample")
-
-
-def test_load_sample_needs_an_index(settings):
-    settings.ELASTIC = {**settings.ELASTIC, "INDEX": ""}
-    with pytest.raises(CommandError, match="ELASTIC_INDEX"):
-        call_command("elastic_load_sample")
 
 
 def test_exact_total_above_result_window_is_capped(auth_api, es):
@@ -235,11 +168,3 @@ def test_exact_total_above_result_window_is_capped(auth_api, es):
     response = auth_api.get(URL)
     assert response.status_code == 200
     assert response.data["count"] == 10000 and response.data["count_is_lower_bound"]
-
-
-@pytest.mark.parametrize("recreate,method", [(True, "DELETE"), (False, "PUT")])
-def test_sample_loader_stops_before_bulk_on_index_error(es, recreate, method):
-    es.respond(403, {"error": {"type": "permission_denied"}})
-    with pytest.raises(CommandError, match="403"):
-        call_command("elastic_load_sample", recreate=recreate)
-    assert [r.method for r in es.requests] == [method]

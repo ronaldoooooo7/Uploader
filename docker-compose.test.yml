@@ -7,7 +7,6 @@
 # Results are written to ./test_results/ — send that folder back.
 
 x-test-env: &test-env
-  ALLOW_TEST_FIXTURES: "true"
   DJANGO_DEBUG: "false"
   DJANGO_SECRET_KEY: test-only-secret-key-0123456789abcdefghijklmnopqrstuvwxyz
   DJANGO_ALLOWED_HOSTS: backend,frontend,localhost,127.0.0.1

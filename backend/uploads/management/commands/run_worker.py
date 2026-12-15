@@ -6,7 +6,6 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections, connection
 
-from audit_inventory.sample_progress import advance_sample_outcomes
 from reader import services as reader_services
 from uploads import services
 
@@ -16,8 +15,6 @@ logger = logging.getLogger("uploads.worker")
 def run_jobs():
     result = {}
     jobs = [("uploads", services.run_periodic_jobs), ("reader", reader_services.poll_reader)]
-    if settings.CREDENTIAL_DATA_SOURCE == "sample" and settings.AUDIT_SAMPLE_PROGRESS:
-        jobs.append(("audit_sample", advance_sample_outcomes))
     for name, job in jobs:
         try:
             result[name] = job()

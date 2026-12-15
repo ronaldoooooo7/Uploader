@@ -59,8 +59,6 @@ describe("RecordsRoute without Engine", () => {
             source: "elastic",
             targets: [],
             audits: [],
-            records: [],
-            comments: {},
             counts: { targets: 0, records: 42, jobs: 0, stages: {} },
           },
         });

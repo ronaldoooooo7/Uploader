@@ -4,6 +4,17 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-14 — Remove sample data, sample modes, and sample APIs (D75)
+
+### Removed & Refactored
+- **Removed all runtime sample/mock modes, seed data, and sample endpoints across backend and frontend (D75):**
+  - **Settings & entrypoints:** Removed `ALLOW_TEST_FIXTURES`, `ELASTIC_DATA_SOURCE`, `CREDENTIAL_DATA_SOURCE`, and `AUDIT_SAMPLE_PROGRESS` from `.env.example`, `backend/config/settings.py`, `backend/docker/entrypoint.sh` (`seed_audit_sample`), and `backend/uploads/management/commands/run_worker.py` (`advance_sample_outcomes`).
+  - **Backend `audit_inventory` & `elastic`:** Deleted `reference_seed.json`, `seed_audit_sample.py`, `seed_audit_inventory.py`, `sample_progress.py`, `query_filters.py`, `elastic/sample.py`, and `elastic_load_sample.py`. Removed sample PostgreSQL models (`Target`, `Subdomain`, `LoginPage`, `AuditOutcome`, `SubdomainComment`, `SampleRecord`, `SampleCredentialReveal`) with migration `0004_remove_loginpage_subdomain_and_more`, removed `/api/targets/`, `/api/audit/outcomes/`, and `/api/audit/sample/*` from `backend/core/urls.py`, and simplified `audit_inventory/views.py` and `elastic/services.py` to live Engine + Elasticsearch only.
+  - **Frontend:** Deleted `frontend/public/audit-sample/`, renamed `useAuditSample` -> `useAuditConsole` (`use-audit-console.ts`), `SampleView` -> `ConsoleView`, `SampleRecord` -> `CredentialRecord`, and `SamplePassword` -> `CredentialPassword`, and removed sample-mode branches and dummy fallback calculations from `audit-overview.tsx`, `audit-tables.tsx`, `audit-dialogs.tsx`, `audit-console.tsx`, `root.tsx`, and `inventory.ts`.
+  - **Tests:** Removed `test_audit_inventory.py` and sample-mode tests in `test_audit_console.py` / `test_elastic.py`, removed `ALLOW_TEST_FIXTURES` from `docker-compose.test.yml`, updated `test_elastic.py` (integration) and `test_e2e_http.py` to stop relying on removed sample helpers, and updated frontend test suites (`audit-query.test.tsx`).
+
+---
+
 ## 2026-12-14 — Credential records: show all live Elastic index fields as columns
 
 ### Changed

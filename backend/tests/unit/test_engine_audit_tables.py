@@ -17,8 +17,7 @@ def get_table(view, query, *, administrator=False):
     return response.data
 
 
-def test_engine_tables_with_test_only_inventory(monkeypatch, settings):
-    settings.ALLOW_TEST_FIXTURES = False
+def test_engine_tables_with_test_only_inventory(monkeypatch):
     domain = {
         "id": 1, "domain": "fixture.example", "business": "Retail", "company": "Fixture",
         "enrichStatus": "done", "language": "en", "nationality": None,
@@ -110,9 +109,7 @@ def test_target_page_enrichment_filter(monkeypatch):
     assert seen[1]["enrichStatus"] == "failed"
 
 
-def test_target_list_sorts_by_elastic_record_count_and_suffix(monkeypatch, settings):
-    settings.ALLOW_TEST_FIXTURES = False
-    settings.CREDENTIAL_DATA_SOURCE = "elastic"
+def test_target_list_sorts_by_elastic_record_count_and_suffix(monkeypatch):
     rows = [
         {"id": 1, "domain": "alpha.example", "enrichStatus": "done", "business": None, "company": None, "nationality": None, "language": None, "subdomains": []},
         {"id": 2, "domain": "beta.example", "enrichStatus": "done", "business": None, "company": None, "nationality": None, "language": None, "subdomains": []},
@@ -149,8 +146,6 @@ def test_target_list_sorts_by_elastic_record_count_and_suffix(monkeypatch, setti
 
 
 def test_credential_records_table_with_mock_elasticsearch(monkeypatch, settings):
-    settings.ALLOW_TEST_FIXTURES = False
-    settings.CREDENTIAL_DATA_SOURCE = "elastic"
     settings.CREDENTIAL_ELASTIC_INDEX = "test-credential-records"
 
     def search(config, method, path, body):
@@ -177,8 +172,7 @@ def test_credential_records_table_with_mock_elasticsearch(monkeypatch, settings)
     )
 
 
-def test_offline_technology_table_with_mock_engine(engine_catalog, settings):
-    settings.ALLOW_TEST_FIXTURES = False
+def test_offline_technology_table_with_mock_engine(engine_catalog):
     engine_catalog["technologies"].update({
         1: {"id": 1, "name": "Fixture Portal"},
         2: {"id": 2, "name": "Fixture Service"},
@@ -199,8 +193,6 @@ def test_offline_technology_table_with_mock_engine(engine_catalog, settings):
 
 
 def test_target_list_attaches_per_login_page_record_counts_with_subdomain_fallback(monkeypatch, settings):
-    settings.ALLOW_TEST_FIXTURES = False
-    settings.CREDENTIAL_DATA_SOURCE = "elastic"
     settings.CREDENTIAL_ELASTIC_INDEX = "test-credential-records"
     rows = [{
         "id": 1,
@@ -253,8 +245,6 @@ def test_target_list_attaches_per_login_page_record_counts_with_subdomain_fallba
 
 
 def test_console_snapshot_and_records_succeed_when_engine_unavailable(monkeypatch, settings):
-    settings.ALLOW_TEST_FIXTURES = False
-    settings.CREDENTIAL_DATA_SOURCE = "elastic"
     settings.CREDENTIAL_ELASTIC_INDEX = "test-credential-records"
 
     def fail_engine(method, resource, *, params=None):

@@ -33,7 +33,6 @@ UNIT_READER = {
 }
 
 UNIT_ELASTIC = {
-    "DATA_SOURCE": "sample",
     "URL": "http://elastic.test:9200",
     "INDEX": "",
     "USERNAME": "",
@@ -49,11 +48,9 @@ UNIT_ELASTIC = {
 
 @pytest.fixture(autouse=True)
 def fixed_upload_settings(settings):
-    settings.ALLOW_TEST_FIXTURES = True
     settings.UPLOADS = dict(UNIT_UPLOADS)
     settings.READER = dict(UNIT_READER)
     settings.ELASTIC = dict(UNIT_ELASTIC)
-    settings.CREDENTIAL_DATA_SOURCE = "sample"
     settings.CREDENTIAL_ELASTIC_INDEX = ""
     settings.STATS_STORAGE_CACHE_SECONDS = 0
     cache.clear()

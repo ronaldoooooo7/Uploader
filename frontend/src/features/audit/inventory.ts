@@ -43,7 +43,7 @@ export type Target = {
   technologies: (Tech & { count: number })[];
   loginPages: (string | null)[];
 };
-export type SampleRecord = {
+export type CredentialRecord = {
   id: string;
   target: string;
   subdomain: string | null;
@@ -54,7 +54,6 @@ export type SampleRecord = {
   status: string | null;
   discoveredAt: string | null;
   validatedAt: string | null;
-  /** Elastic index fields (live mode only). */
   suffix?: string | null;
   port?: string | null;
   modifiedAt?: string | null;
@@ -77,14 +76,16 @@ export type Job = {
   valid?: number;
   invalid?: number;
 };
-export type Inventory = {
-  targets: Target[];
-  records: SampleRecord[];
-  audits: Job[];
-  comments: Record<string, { id: string; author: string; timestamp: string; text: string }[]>;
+export type SubdomainComment = {
+  id: string;
+  author: string;
+  timestamp: string;
+  text: string;
 };
-export type ConsoleData = Inventory & {
-  source: "sample" | "elastic";
+export type ConsoleData = {
+  source: "elastic";
+  targets: Target[];
+  audits: Job[];
   counts?: { targets: number; records: number | null; jobs: number; stages: Record<string, number> };
 };
 

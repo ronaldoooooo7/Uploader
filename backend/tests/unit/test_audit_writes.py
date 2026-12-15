@@ -33,8 +33,8 @@ def test_enrichment_patch_forwards_only_allowed_fields(monkeypatch):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("path", ["/api/audit/queue/", "/api/audit/sample/queue/"])
-def test_submit_audit_requires_admin_and_forwards_statuses(path, api, auth_api, admin_api, monkeypatch):
+def test_submit_audit_requires_admin_and_forwards_statuses(api, auth_api, admin_api, monkeypatch):
+    path = "/api/audit/queue/"
     assert api.post(path, {}, format="json").status_code == 401
     assert auth_api.post(path, {}, format="json").status_code == 403
 
@@ -128,8 +128,6 @@ def test_submit_audit_propagates_engine_conflict_and_unavailable(admin_api, monk
 @pytest.mark.parametrize(("method", "path"), [
     ("post", "/api/targets/1/comments/"),
     ("patch", "/api/targets/1/comments/2/"),
-    ("post", "/api/audit/sample/targets/example.test/comments/"),
-    ("patch", "/api/audit/sample/targets/example.test/comments/sc-1/"),
     ("patch", "/api/audit/subdomains/example.test/login-page/"),
     ("patch", "/api/audit/subdomains/example.test/technologies/"),
 ])
