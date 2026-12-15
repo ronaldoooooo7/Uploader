@@ -99,6 +99,10 @@ class UploadedFile(models.Model):
         return self.state in EDITABLE_STATES
 
     @property
+    def is_deletable(self):
+        return self.state in UNFINISHED_STATES
+
+    @property
     def remaining_bytes(self):
         return max(self.size_bytes - self.uploaded_bytes, 0)
 

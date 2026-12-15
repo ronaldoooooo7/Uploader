@@ -20,7 +20,12 @@ export interface EngineApi {
   complete(id: string): Promise<unknown>;
 }
 
-export type PutPart = (url: string, body: Blob, onProgress: (loaded: number) => void) => Promise<void>;
+export type PutPart = (
+  url: string,
+  body: Blob,
+  onProgress: (loaded: number) => void,
+  signal?: AbortSignal,
+) => Promise<void>;
 
 export interface UploadPlan {
   uploadId: string;
@@ -34,6 +39,7 @@ export interface EngineOptions {
   parallel?: number;
   maxPartRetries?: number;
   maxApiRetries?: number;
+  signal?: AbortSignal;
   sleep?: (ms: number) => Promise<void>;
   onProgress?: (uploadedBytes: number) => void;
   /** A part failed and will be tried again (the UI shows why instead of a silent 0 %). */
@@ -77,7 +83,26 @@ export async function runUpload(
   const parallel = options.parallel ?? 2;
   const maxPartRetries = options.maxPartRetries ?? 20;
   const maxApiRetries = options.maxApiRetries ?? 8;
-  const sleep = options.sleep ?? defaultSleep;
+  const signal = options.signal;
+  const throwIfAborted = () => {
+    if (signal?.aborted) throw new DOMException("Upload aborted", "AbortError");
+  };
+  const sleep = (ms: number) => {
+    if (options.sleep) return options.sleep(ms);
+    if (!signal) return defaultSleep(ms);
+    if (signal.aborted) return Promise.reject(new DOMException("Upload aborted", "AbortError"));
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new DOMException("Upload aborted", "AbortError"));
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  };
   const { uploadId, partSize, totalParts } = plan;
   const expected = (n: number) => expectedPartSize(n, partSize, totalParts, file.size);
 
@@ -98,9 +123,11 @@ export async function runUpload(
 
   async function callApi<T>(fn: () => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
+      throwIfAborted();
       try {
         return await fn();
       } catch (error) {
+        if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) throw error;
         if (error instanceof ApiError && error.code === "upload_paused") {
           // the server paused us (missed heartbeats): take the slot back and continue
           const resumed = await api.resume(uploadId, identityOf(file));
@@ -116,21 +143,29 @@ export async function runUpload(
   let stopped = false;
   const heartbeat = setInterval(
     () => {
-      if (!stopped) api.progress(uploadId, uploadedBytes()).catch(() => undefined);
+      if (!stopped && !signal?.aborted) api.progress(uploadId, uploadedBytes()).catch(() => undefined);
     },
     Math.max(1, plan.config.heartbeat_seconds) * 1000,
   );
 
   async function sendPart(n: number) {
     for (let attempt = 0; ; attempt++) {
+      throwIfAborted();
       const [part] = await callApi(() => api.partUrls(uploadId, [n])); // fresh URL each attempt
+      throwIfAborted();
       const start = (n - 1) * partSize;
       try {
         inFlight.set(n, 0);
-        await putPart(part.url, file.slice(start, start + part.size), (loaded) => {
-          inFlight.set(n, loaded);
-          report();
-        });
+        await putPart(
+          part.url,
+          file.slice(start, start + part.size),
+          (loaded) => {
+            inFlight.set(n, loaded);
+            report();
+          },
+          signal,
+        );
+        throwIfAborted();
         inFlight.delete(n);
         done.set(n, part.size);
         report();
@@ -139,6 +174,7 @@ export async function runUpload(
       } catch (error) {
         inFlight.delete(n);
         report();
+        if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) throw error;
         if (attempt >= maxPartRetries) throw error;
         options.onRetry?.(error, attempt + 1);
         await sleep(backoffMs(attempt));
@@ -147,10 +183,11 @@ export async function runUpload(
   }
 
   try {
+    throwIfAborted();
     const queue = Array.from({ length: totalParts }, (_, i) => i + 1).filter((n) => !done.has(n));
     let failure: unknown = null;
     const worker = async () => {
-      while (queue.length && failure === null) {
+      while (queue.length && failure === null && !signal?.aborted) {
         const n = queue.shift()!;
         if (done.has(n)) continue;
         try {
@@ -161,6 +198,7 @@ export async function runUpload(
       }
     };
     await Promise.all(Array.from({ length: Math.max(1, parallel) }, worker));
+    throwIfAborted();
     if (failure !== null) throw failure;
     await callApi(() => api.progress(uploadId, file.size));
     return await callApi(() => api.complete(uploadId));

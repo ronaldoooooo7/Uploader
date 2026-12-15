@@ -74,6 +74,7 @@ class UploadedFileSerializer(serializers.ModelSerializer):
     remaining_bytes = serializers.IntegerField(read_only=True)
     estimated_seconds_left = serializers.SerializerMethodField()
     is_editable = serializers.BooleanField(read_only=True)
+    is_deletable = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = UploadedFile
@@ -97,6 +98,7 @@ class UploadedFileSerializer(serializers.ModelSerializer):
             "bucket",
             "object_key",
             "is_editable",
+            "is_deletable",
             "created_by",
             "created_at",
             "last_activity_at",

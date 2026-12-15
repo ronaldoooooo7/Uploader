@@ -21,6 +21,7 @@ export function makeUpload(overrides: Partial<Upload> = {}): Upload {
     part_size: 8 * 1024 * 1024,
     total_parts: 1,
     is_editable: false,
+    is_deletable: false,
     created_by: "alice",
     created_at: "2026-11-01T10:00:00Z",
     last_activity_at: "2026-11-01T10:00:00Z",

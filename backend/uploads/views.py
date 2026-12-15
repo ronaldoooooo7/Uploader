@@ -225,6 +225,22 @@ class UploadDetailView(UploadMutationMixin, APIView):
         upload = services.update_metadata(pk, **data)
         return Response(UploadedFileSerializer(upload).data)
 
+    @extend_schema(
+        tags=TAG,
+        summary="Delete an unfinished upload",
+        description="Only allowed while uploading or paused (before upload finishes). Aborts the MinIO multipart upload and removes the record.",
+        responses={
+            204: None,
+            404: NOT_FOUND,
+            409: error("`upload_not_deletable`: only unfinished uploads can be deleted."),
+            503: error("`storage_unavailable`: MinIO is not reachable."),
+        },
+    )
+    def delete(self, request, pk):
+        get_object_or_404(visible_uploads(request.user), pk=pk)
+        services.delete_upload(pk)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class UploadPartsView(UploadMutationMixin, APIView):
     """Presigned URLs for a batch of parts; also counts as activity."""

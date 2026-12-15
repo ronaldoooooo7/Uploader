@@ -40,6 +40,7 @@ EXPECTED_OPERATIONS = {
     ("post", "/api/uploads/refresh-reader-status/"),
     ("get", "/api/uploads/{id}/"),
     ("patch", "/api/uploads/{id}/"),
+    ("delete", "/api/uploads/{id}/"),
     ("post", "/api/uploads/{id}/parts/"),
     ("post", "/api/uploads/{id}/progress/"),
     ("post", "/api/uploads/{id}/resume/"),
