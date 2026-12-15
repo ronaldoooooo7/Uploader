@@ -26,6 +26,10 @@ FIELDS = {
     "created_at": "created_at",
     "validatedAt": "validated_at",
     "validated_at": "validated_at",
+    "modifiedAt": "modified_date",
+    "modified_date": "modified_date",
+    "modified": "modified_date",
+    "port": "port.keyword",
 }
 NEGATED = {"not_contains": "contains", "not_equals": "equals", "none_of": "any_of"}
 RANGE = {"gt": "gt", "gte": "gte", "lt": "lt", "lte": "lte"}

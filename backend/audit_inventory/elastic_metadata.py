@@ -10,7 +10,8 @@ from elastic.client import MAX_RESULT_WINDOW, ElasticError, ElasticNotConfigured
 
 from .elastic_query import advanced_filter
 
-FIELDS = ("domain", "url", "subdomain", "username", "password", "suffix", "sensitivity", "bruteforce_status", "created_at", "validated_at")
+FIELDS = ("domain", "url", "subdomain", "username", "password", "suffix", "sensitivity",
+          "bruteforce_status", "created_at", "validated_at", "modified_date", "port")
 ORDERING = {
     "target": ("domain.keyword", "keyword"),
     "url": ("url.keyword", "keyword"),
@@ -18,8 +19,12 @@ ORDERING = {
     "password": ("password.keyword", "keyword"),
     "sensitivity": ("sensitivity.keyword", "keyword"),
     "status": ("bruteforce_status", "keyword"),
+    "subdomain": ("subdomain.keyword", "keyword"),
     "discoveredAt": ("created_at", "date"),
     "validatedAt": ("validated_at", "date"),
+    "modifiedAt": ("modified_date", "date"),
+    "suffix": ("suffix.keyword", "keyword"),
+    "port": ("port.keyword", "keyword"),
 }
 
 
@@ -109,7 +114,8 @@ def read_metadata(page, size, filters, ordering, advanced=None):
             metadata = {}
             for output, field in (("subdomain", "subdomain"), ("sensitivity", "sensitivity"),
                                   ("status", "bruteforce_status"), ("discoveredAt", "created_at"),
-                                  ("validatedAt", "validated_at")):
+                                  ("validatedAt", "validated_at"), ("modifiedAt", "modified_date"),
+                                  ("suffix", "suffix"), ("port", "port")):
                 value = source.get(field)
                 metadata[output] = value if isinstance(value, str) else None
             metadata["target"] = source["domain"]

@@ -410,6 +410,15 @@ export function RecordList() {
             "Audit status": "status",
             Username: "username",
             Password: "password",
+            ...(source === "elastic"
+              ? {
+                  Created: "discoveredAt",
+                  Modified: "modifiedAt",
+                  Suffix: "suffix",
+                  Subdomain: "subdomain",
+                  Port: "port",
+                }
+              : {}),
           },
         }}
         pageSize={20}
@@ -529,6 +538,9 @@ export function RecordList() {
             value: (r) => r.target,
             render: (r) => <TargetLink domain={r.target} />,
           },
+          ...(source === "elastic"
+            ? [{ title: "Subdomain", value: (r: SampleRecord) => r.subdomain ?? "" }]
+            : []),
           {
             title: "URL",
             value: (r) => r.url,
@@ -538,11 +550,6 @@ export function RecordList() {
                 {r.url}
               </span>
             ),
-          },
-          {
-            title: "Sensitivity",
-            value: (r) => r.sensitivity ?? "",
-            render: (r) => <Status value={r.sensitivity} />,
           },
           { title: "Username", value: (r) => r.username ?? "", width: 220 },
           {
@@ -557,7 +564,30 @@ export function RecordList() {
             ),
             width: 210,
           },
+          {
+            title: "Sensitivity",
+            value: (r) => r.sensitivity ?? "",
+            render: (r) => <Status value={r.sensitivity} />,
+          },
           { title: "Audit status", value: (r) => r.status ?? "", render: (r) => <Status value={r.status} /> },
+          ...(source === "elastic"
+            ? [
+                { title: "Suffix", value: (r: SampleRecord) => r.suffix ?? "" },
+                { title: "Port", value: (r: SampleRecord) => r.port ?? "", width: 90 },
+                {
+                  title: "Created",
+                  value: (r: SampleRecord) => r.discoveredAt ?? "",
+                  width: 180,
+                  render: (r: SampleRecord) => auditTimestamp(r.discoveredAt),
+                },
+                {
+                  title: "Modified",
+                  value: (r: SampleRecord) => r.modifiedAt ?? "",
+                  width: 180,
+                  render: (r: SampleRecord) => auditTimestamp(r.modifiedAt),
+                },
+              ]
+            : []),
         ]}
       />
     </>

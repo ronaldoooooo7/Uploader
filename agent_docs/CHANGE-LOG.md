@@ -4,6 +4,28 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-14 — Credential records: show all live Elastic index fields as columns
+
+### Changed
+- **Credential Records table now exposes every field of the live `reader_full_record` index (owner request, 2026-12-14):**
+  - `backend/audit_inventory/elastic_metadata.py`: `FIELDS` now requests `modified_date` and `port`; row mapping returns `modifiedAt`, `suffix`, and `port` alongside the existing fields; `ORDERING` gained `subdomain`, `modifiedAt`, `suffix`, and `port` so the new columns sort server-side.
+  - `backend/audit_inventory/elastic_query.py`: advanced search accepts `modifiedAt` / `modified_date` / `modified` → `modified_date` and `port` → `port.keyword`.
+  - `frontend/src/features/audit/inventory.ts`: `SampleRecord` gained optional `suffix`, `port`, and `modifiedAt` (elastic mode only).
+  - `frontend/src/features/audit/audit-tables.tsx`: in elastic mode the grid columns are ordered `Target (domain)`, `Subdomain`, `URL`, `Username`, `Password`, `Sensitivity`, `Audit status`, `Suffix`, `Port`, `Created` (`created_at`), `Modified` (`modified_date`) — owner-approved order, 2026-12-15 (sample mode keeps the original columns); `remote.ordering` maps them to the backend ordering keys (`subdomain`, `discoveredAt`, `modifiedAt`, …).
+  - `frontend/src/features/audit/server-search.ts`: advanced-search field list for records gained `Port` and `Modified`.
+- Note (owner, 2026-12-14): the index's `createdat` and `name` fields are considered extra and were removed from the connector's index mapping; the Agent side never queried them either, so no columns were added for them. `sensitivity` and `validated_at` are not in the live index; they remain only for sample mode.
+
+### Tests
+- `backend`: `pytest tests/unit/` — all audit/elastic tests pass; the single failure `test_environment.py::test_repo_uses_env_local_and_env_docker_never_dot_env` is pre-existing and unrelated (it expects a root `Makefile` that is not present in this working tree).
+- `frontend`: `tsc --noEmit` clean; `vitest run src/features/audit/` passed.
+- Verified against live ES (192.168.223.6, index `reader_full_record`, ~1.93M docs): rows return `suffix`/`port`/`modifiedAt`; advanced filter on `port` compiles; sorting by `-modifiedAt` and `suffix` works. Data observations for the owner: 1495 docs have `domain: ""` (they sort first on Target asc — writer-side data issue, not a reader bug), and `port` is empty for most documents.
+
+### Next
+- Owner: approve merge of `feat/credential-records-all-index-columns` into `develop`.
+- Connector stack (`/home/ubuntu/Desktop/elastic-connector-stack`): strict mapping in `connector/config/mapping.json` (no `name`/`createdat`), field whitelist in `config/redpanda.yaml`, and `migrate-index.sh` (delete + recreate index with the same name, no reindex — owner decision). Not executed yet; run in a maintenance window when the owner says go.
+
+---
+
 ## 2026-12-13 — Standardize configuration on .env.local and .env.docker (drop .env)
 
 ### Changed
