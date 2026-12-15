@@ -274,3 +274,51 @@ def test_complete_expired_upload(auth_api, upload):
     resp = auth_api.post(url(upload, "complete"), format="json")
     assert resp.status_code == 409
     assert resp.json()["code"] == "upload_not_active"
+
+
+# --------------------------------------------------------------------- delete
+@pytest.mark.parametrize("state", [UploadState.UPLOADING, UploadState.PAUSED])
+def test_delete_unfinished_upload_aborts_storage_and_allows_reupload(auth_api, upload, storage, state):
+    UploadedFile.objects.filter(pk=upload.pk).update(state=state)
+    upload_id = upload.s3_upload_id
+    assert upload_id in storage.uploads
+    resp = auth_api.delete(url(upload))
+    assert resp.status_code == 204
+    assert not UploadedFile.objects.filter(pk=upload.pk).exists()
+    assert upload_id not in storage.uploads
+    reupload = auth_api.post("/api/uploads/", start_payload(size=SIZE), format="json")
+    assert reupload.status_code == 201
+
+
+@pytest.mark.parametrize(
+    "state",
+    [UploadState.QUEUED, UploadState.READING, UploadState.READ_DONE, UploadState.EXPIRED],
+)
+def test_delete_rejects_finished_and_expired_uploads(auth_api, upload, state):
+    UploadedFile.objects.filter(pk=upload.pk).update(state=state)
+    resp = auth_api.delete(url(upload))
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "upload_not_deletable"
+    assert UploadedFile.objects.filter(pk=upload.pk).exists()
+
+
+def test_delete_permissions_and_storage_failure(auth_api, admin_api, other_user, upload, storage, monkeypatch):
+    from tests.conftest import client_for
+    from uploads.storage import StorageError
+
+    other_api = client_for(other_user)
+    assert other_api.delete(url(upload)).status_code == 404
+    assert UploadedFile.objects.filter(pk=upload.pk).exists()
+
+    def fail_abort(*_args, **_kwargs):
+        raise StorageError("MinIO down")
+
+    monkeypatch.setattr(storage, "abort_multipart", fail_abort)
+    failed = admin_api.delete(url(upload))
+    assert failed.status_code == 503
+    assert failed.json()["code"] == "storage_unavailable"
+    assert UploadedFile.objects.filter(pk=upload.pk).exists()
+
+    monkeypatch.undo()
+    assert admin_api.delete(url(upload)).status_code == 204
+    assert not UploadedFile.objects.filter(pk=upload.pk).exists()

@@ -7,6 +7,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import connection, transaction
 from django.db.models import F, Sum
+from django.http import Http404
 from django.http.request import split_domain_port
 from django.utils import timezone
 
@@ -336,6 +337,20 @@ def update_metadata(upload_id, **fields):
             upload.display_name = upload.original_filename
         upload.save()
         return upload
+
+
+def delete_upload(upload_id):
+    """Abort the MinIO multipart upload and delete an unfinished upload row."""
+    storage = get_storage()
+    with transaction.atomic():
+        upload = UploadedFile.objects.select_for_update().filter(pk=upload_id).first()
+        if upload is None:
+            raise Http404()
+        if upload.state not in UNFINISHED_STATES:
+            raise errors.UploadNotDeletable(extra={"state": upload.state})
+        if upload.s3_upload_id:
+            _storage_call(storage.abort_multipart, upload.object_key, upload.s3_upload_id)
+        upload.delete()
 
 
 # -------------------------------------------------------------- periodic jobs

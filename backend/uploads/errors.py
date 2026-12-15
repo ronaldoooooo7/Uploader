@@ -87,3 +87,9 @@ class NotEditable(ApiError):
     status_code = status.HTTP_409_CONFLICT
     default_code = "not_editable"
     default_detail = "This file can no longer be changed because it has been handed to the reader."
+
+
+class UploadNotDeletable(ApiError):
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "upload_not_deletable"
+    default_detail = "Only unfinished uploads can be deleted."

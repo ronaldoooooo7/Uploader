@@ -8,7 +8,7 @@ import { makeUpload } from "@/testing/upload-fixture";
 import { useLeavePageWarning } from "../hooks/use-leave-page-warning";
 import { useUploadJobs } from "../stores/upload-jobs";
 import { putPart } from "./put-part";
-import { resumeUpload, startUpload } from "./upload-runner";
+import { abortUpload, resumeUpload, startUpload } from "./upload-runner";
 
 const file = new File(["abcd"], "tiny.bin", { type: "application/octet-stream", lastModified: 42 });
 const upload = makeUpload({
@@ -103,4 +103,28 @@ it.each([
   const result = putPart("https://storage.test/part?signature=private", file, vi.fn());
   await expect(result).rejects.toThrow(String(detail));
   await expect(result).rejects.not.toThrow("signature=private");
+});
+
+it("aborts an in-flight upload without error status or completion", async () => {
+  let capturedSignal: AbortSignal | undefined;
+  const post = vi
+    .spyOn(api, "post")
+    .mockResolvedValueOnce({ data: { upload, client_config: config } })
+    .mockResolvedValueOnce({ data: { parts: [{ part_number: 1, size: 2, url: "https://storage.test/1" }] } });
+  vi.spyOn(storageClient, "put").mockImplementation(
+    (_url, _body, opts) =>
+      new Promise((_resolve, reject) => {
+        capturedSignal = opts?.signal as AbortSignal | undefined;
+        capturedSignal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      }),
+  );
+
+  await startUpload(file, meta);
+  await waitFor(() => expect(capturedSignal).toBeDefined());
+  expect(job()?.status).toBe("uploading");
+
+  act(() => abortUpload("abc"));
+  await waitFor(() => expect(job()).toBeUndefined());
+  expect(capturedSignal?.aborted).toBe(true);
+  expect(post.mock.calls.map(([path]) => path)).not.toContain("/uploads/abc/complete/");
 });

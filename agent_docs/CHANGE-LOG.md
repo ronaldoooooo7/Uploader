@@ -4,6 +4,16 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-15 — Delete option for unfinished uploads (D76)
+
+### Added
+- **Delete unfinished uploads (`uploading` and `paused`) before upload completion (D76):**
+  - `backend/uploads/` (`models.py`, `serializers.py`, `errors.py`, `services.py`, `views.py`): added `is_deletable`, `UploadNotDeletable` (HTTP `409` `upload_not_deletable`), `services.delete_upload(...)` (aborts MinIO multipart upload and deletes the row inside `select_for_update`), and `DELETE /api/uploads/{id}/` on `UploadDetailView` (`visible_uploads` permission check; `503` if MinIO is unreachable).
+  - `frontend/src/features/uploads/`: added `abortUpload(id)` and `AbortSignal` support across `put-part.ts`, `upload-engine.ts`, and `upload-runner.ts`; added `api/delete-upload.ts`, confirmation modal `DeleteUploadModal` (`components/delete-upload-modal.tsx`), and the `Delete` action button in `RowActions` (`components/uploads-table.tsx`, enabled only for `is_deletable` states with explanatory tooltips for finished/expired rows).
+  - Added tests in `backend/tests/unit/test_upload_flow.py`, `backend/tests/unit/test_api_docs.py`, `frontend/src/features/uploads/components/uploads-table.test.tsx`, and `frontend/src/features/uploads/utils/upload-runner.test.ts`.
+
+---
+
 ## 2026-12-14 — Remove sample data, sample modes, and sample APIs (D75)
 
 ### Removed & Refactored

@@ -20,6 +20,7 @@ export interface Upload {
   part_size: number;
   total_parts: number;
   is_editable: boolean;
+  is_deletable: boolean;
   created_by: string | null;
   created_at: string;
   last_activity_at: string;

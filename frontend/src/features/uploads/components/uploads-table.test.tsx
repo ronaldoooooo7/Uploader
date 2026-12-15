@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,13 +10,19 @@ import { UploadsTable } from "./uploads-table";
 
 const apiGet = vi.fn();
 const apiPost = vi.fn();
+const apiDelete = vi.fn();
+const abortUploadMock = vi.fn();
 vi.mock("@/lib/api-client", () => ({
   api: {
     get: (...args: unknown[]) => apiGet(...args),
     post: (...args: unknown[]) => apiPost(...args),
+    delete: (...args: unknown[]) => apiDelete(...args),
   },
 }));
-vi.mock("../utils/upload-runner", () => ({ resumeUpload: vi.fn() }));
+vi.mock("../utils/upload-runner", () => ({
+  resumeUpload: vi.fn(),
+  abortUpload: (...args: unknown[]) => abortUploadMock(...args),
+}));
 vi.mock("./upload-file-modal", () => ({ UploadFileModal: () => null }));
 vi.mock("./edit-upload-modal", () => ({ EditUploadModal: () => null }));
 
@@ -41,6 +47,7 @@ it("keeps unavailable upload actions visible with explanations", async () => {
   expect(await screen.findByRole("columnheader", { name: "Actions" })).toBeVisible();
   expect(await screen.findByRole("button", { name: /Resume/ })).toBeDisabled();
   expect(screen.getByRole("button", { name: /Edit/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Delete/ })).toBeDisabled();
   await userEvent.hover(screen.getByLabelText("The file has finished uploading."));
   expect(await screen.findByRole("tooltip")).toHaveTextContent("The file has finished uploading.");
 });
@@ -344,4 +351,53 @@ describe("UploadsTable filters (draft + explicit Apply)", () => {
       started_before: "2026-11-10",
     });
   }, 15_000);
+});
+
+describe("UploadsTable delete", () => {
+  beforeEach(() => {
+    apiDelete.mockReset();
+    abortUploadMock.mockReset();
+  });
+
+  it("enables Delete only for unfinished uploads, confirms, and aborts active job on delete", async () => {
+    const active = upload({
+      id: "up-active",
+      display_name: "big-dump.bin",
+      state: "uploading",
+      is_editable: true,
+      is_deletable: true,
+    });
+    const waiting = upload({
+      id: "up-queued",
+      display_name: "done.bin",
+      state: "queued",
+      is_editable: true,
+      is_deletable: false,
+    });
+    apiGet.mockReset().mockResolvedValue(pageOf([active, waiting]));
+    apiDelete.mockRejectedValueOnce(new Error("Storage unavailable")).mockResolvedValueOnce({ data: null });
+    const onChanged = vi.fn();
+
+    renderWithProviders(<UploadsTable onChanged={onChanged} />);
+
+    const deleteButtons = await screen.findAllByRole("button", { name: /Delete/ });
+    expect(deleteButtons[0]).toBeEnabled();
+    expect(deleteButtons[1]).toBeDisabled();
+
+    await userEvent.click(deleteButtons[0]);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Delete unfinished upload")).toBeVisible();
+    expect(within(dialog).getByText(/big-dump\.bin/)).toBeVisible();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Storage unavailable");
+    expect(apiDelete).toHaveBeenCalledWith("/uploads/up-active/");
+    expect(abortUploadMock).not.toHaveBeenCalled();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(apiDelete).toHaveBeenCalledTimes(2);
+    expect(abortUploadMock).toHaveBeenCalledWith("up-active");
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
 });

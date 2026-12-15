@@ -5,13 +5,15 @@ import { storageClient } from "@/lib/api-client";
 import type { PutPart } from "./upload-engine";
 
 /** PUT one part to its presigned MinIO URL with upload progress (axios, no auth header). */
-export const putPart: PutPart = async (url, body, onProgress) => {
+export const putPart: PutPart = async (url, body, onProgress, signal) => {
   try {
     await storageClient.put(url, body, {
       headers: { "Content-Type": "application/octet-stream" },
+      signal,
       onUploadProgress: (event) => onProgress(event.loaded),
     });
   } catch (error) {
+    if (signal?.aborted) throw error;
     if (isAxiosError(error) && error.response) {
       throw new Error(`The file storage answered HTTP ${error.response.status}.`, { cause: error });
     }

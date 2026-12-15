@@ -1,4 +1,5 @@
 import {
+  DeleteOutlined,
   DownOutlined,
   EditOutlined,
   PlayCircleOutlined,
@@ -30,6 +31,7 @@ import { useLeavePageWarning } from "../hooks/use-leave-page-warning";
 import { isRunning, useUploadJobs, type UploadJob } from "../stores/upload-jobs";
 import { resumeUpload } from "../utils/upload-runner";
 
+import { DeleteUploadModal } from "./delete-upload-modal";
 import { EditUploadModal } from "./edit-upload-modal";
 import { ReadingStatusCell } from "./reading-status-cell";
 import { UploadFileModal } from "./upload-file-modal";
@@ -136,6 +138,7 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [editing, setEditing] = useState<Upload | null>(null);
+  const [deleting, setDeleting] = useState<Upload | null>(null);
   const resumeInput = useRef<HTMLInputElement>(null);
   const resumeTarget = useRef<Upload | null>(null);
 
@@ -312,13 +315,14 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
     {
       title: "Actions",
       key: "actions",
-      width: 190,
+      width: 255,
       render: (_, upload) => (
         <RowActions
           upload={upload}
           job={jobs[upload.id]}
           onResume={() => askResume(upload)}
           onEdit={() => setEditing(upload)}
+          onDelete={() => setDeleting(upload)}
         />
       ),
     },
@@ -463,7 +467,7 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
         total={uploads.data?.count ?? 0}
         loading={uploads.isPending}
         itemLabel="files"
-        width={1514}
+        width={1579}
         sortKeys={SORT_KEYS}
       />
       <input
@@ -483,6 +487,15 @@ export function UploadsTable({ onChanged }: UploadsTableProps) {
         }}
       />
       <EditUploadModal upload={editing} onClose={() => setEditing(null)} />
+      <DeleteUploadModal
+        upload={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => {
+          message.success("Upload deleted");
+          void uploads.refetch();
+          onChanged?.();
+        }}
+      />
     </Card>
   );
 }
@@ -492,9 +505,10 @@ interface RowActionsProps {
   job?: UploadJob;
   onResume: () => void;
   onEdit: () => void;
+  onDelete: () => void;
 }
 
-function RowActions({ upload, job, onResume, onEdit }: RowActionsProps) {
+function RowActions({ upload, job, onResume, onEdit, onDelete }: RowActionsProps) {
   const running = isRunning(job);
   const canResume = (upload.state === "paused" || upload.state === "uploading") && !running;
   const resumeHint = canResume
@@ -509,6 +523,11 @@ function RowActions({ upload, job, onResume, onEdit }: RowActionsProps) {
     : upload.state === "expired"
       ? "Expired uploads cannot be edited."
       : "Editing is locked after the reader receives the file.";
+  const deleteHint = upload.is_deletable
+    ? "Abort and permanently delete this unfinished upload."
+    : upload.state === "expired"
+      ? "Expired uploads cannot be deleted."
+      : "Finished uploads cannot be deleted.";
   return (
     <Space wrap size={4}>
       <Tooltip title={resumeHint} trigger={["hover", "focus"]}>
@@ -530,6 +549,23 @@ function RowActions({ upload, job, onResume, onEdit }: RowActionsProps) {
         >
           <Button size="small" icon={<EditOutlined />} disabled={!upload.is_editable} onClick={onEdit}>
             Edit
+          </Button>
+        </span>
+      </Tooltip>
+      <Tooltip title={deleteHint} trigger={["hover", "focus"]}>
+        <span
+          className="upload-action-trigger"
+          tabIndex={upload.is_deletable ? undefined : 0}
+          aria-label={upload.is_deletable ? undefined : deleteHint}
+        >
+          <Button
+            size="small"
+            danger
+            icon={<DeleteOutlined />}
+            disabled={!upload.is_deletable}
+            onClick={onDelete}
+          >
+            Delete
           </Button>
         </span>
       </Tooltip>
