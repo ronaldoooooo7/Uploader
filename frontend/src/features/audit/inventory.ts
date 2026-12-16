@@ -86,8 +86,6 @@ export type AuditJob = {
   status: string;
   domainCount: number;
   subdomainCount: number;
-  domains: string[];
-  priority: number;
   createdAt: string | null;
   startedAt: string | null;
   endedAt: string | null;

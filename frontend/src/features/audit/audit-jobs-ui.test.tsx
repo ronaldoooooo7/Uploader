@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/testing/test-utils";
@@ -30,10 +30,8 @@ const auditJob: AuditJob = {
   processedCount: 16,
   validCount: 3,
   status: "running",
-  domainCount: 1,
-  subdomainCount: 2,
-  domains: ["cedar.test"],
-  priority: 8,
+  domainCount: 7,
+  subdomainCount: 12,
   createdAt: "2026-12-16T08:00:00Z",
   startedAt: "2026-12-16",
   endedAt: null,
@@ -64,7 +62,7 @@ beforeEach(() => {
 });
 
 describe("Audit Monitor & Single Audit Job Detail", () => {
-  it("shows Audit Jobs grouped by jobId and switches to Login-Page Runs", async () => {
+  it("shows single Audit Jobs table without tabs, priority, or target names", async () => {
     apiGet.mockImplementation(async (url: string) => {
       if (url === "/audit/audit-jobs/") {
         return {
@@ -75,32 +73,32 @@ describe("Audit Monitor & Single Audit Job Detail", () => {
           },
         };
       }
-      if (url === "/audit/jobs/") {
-        return {
-          data: {
-            count: 1,
-            results: [runRow],
-            stages: { queued: 0, running: 1, done: 0, all: 1 },
-          },
-        };
-      }
       throw new Error("Unexpected GET " + url);
     });
 
     renderWithProviders(<JobList />);
 
     expect(await screen.findByText(/11111111/)).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.queryByText("Login-Page Runs")).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Priority" })).not.toBeInTheDocument();
+
+    const table = screen.getByRole("table");
+    expect(within(table).getByRole("columnheader", { name: /Status/ })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: /Targets/ })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: /Subdomains/ })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: /Total/ })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: /Processed/ })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: /Valid/ })).toBeInTheDocument();
+    expect(within(table).getByText("7")).toBeInTheDocument();
+    expect(within(table).getByText("12")).toBeInTheDocument();
+    expect(within(table).getByText("40")).toBeInTheDocument();
+    expect(within(table).getByText("16")).toBeInTheDocument();
+    expect(within(table).getByText("3")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "cedar.test" })).not.toBeInTheDocument();
+
     const detailLink = screen.getByRole("link", { name: /View details/ });
     expect(detailLink).toHaveAttribute("href", "/audit-management/audits/" + JOB_ID);
-    expect(screen.getByRole("link", { name: "cedar.test" })).toHaveAttribute(
-      "href",
-      "/audit-management/targets/cedar.test",
-    );
-
-    fireEvent.click(screen.getByRole("tab", { name: "Login-Page Runs" }));
-    expect(await screen.findByText("https://www.cedar.test/sign-in")).toBeInTheDocument();
-    expect(screen.getByText("uncheck")).toBeInTheDocument();
-    expect(screen.getByText("failed")).toBeInTheDocument();
   });
 
   it("renders single AuditJobDetail summary and child login-page runs", async () => {

@@ -16,7 +16,6 @@ import {
   Space,
   Statistic,
   Table,
-  Tabs,
   Tag,
   Typography,
 } from "antd";
@@ -785,8 +784,8 @@ function AuditJobsTable() {
         pageSize={20}
         initialSort={["Created", "descend"]}
         emptyText="No audit jobs match your filters"
-        searchPlaceholder="Search by Job ID or target domain\u2026"
-        searchText={(j) => [j.jobId, ...j.domains].join(" ")}
+        searchPlaceholder="Search by Job ID\u2026"
+        searchText={(j) => j.jobId}
         advanced={false}
         rows={page.data?.results ?? []}
         rowKey={(j) => j.jobId}
@@ -797,10 +796,12 @@ function AuditJobsTable() {
           hideColumnFilters: true,
           ordering: {
             "Job ID": "jobId",
+            Status: "status",
             Targets: "domainCount",
             Subdomains: "subdomainCount",
-            Priority: "priority",
-            Progress: "totalCount",
+            Total: "totalCount",
+            Processed: "processedCount",
+            Valid: "validCount",
             Created: "createdAt",
             "Start Date": "startedAt",
             "End Date": "endedAt",
@@ -834,63 +835,56 @@ function AuditJobsTable() {
             title: "Job ID",
             value: (j) => j.jobId,
             width: 220,
-            render: (j) => (
-              <Flex vertical gap={4}>
-                <AuditJobLink jobId={j.jobId} />
-                <span>
-                  <Status value={j.status} />
-                </span>
-              </Flex>
-            ),
+            render: (j) => <AuditJobLink jobId={j.jobId} />,
+          },
+          {
+            title: "Status",
+            value: (j) => j.status,
+            width: 115,
+            render: (j) => <Status value={j.status} />,
           },
           {
             title: "Targets",
             value: (j) => j.domainCount,
-            width: 240,
-            render: (j) =>
-              j.domains.length ? (
-                <Flex wrap="wrap" gap={4} align="center">
-                  {j.domains.slice(0, 3).map((d) => (
-                    <TargetLink key={d} domain={d} />
-                  ))}
-                  {j.domains.length > 3 && <Tag>+{j.domains.length - 3}</Tag>}
-                </Flex>
-              ) : (
-                <span>{formatCount(j.domainCount)} targets</span>
-              ),
+            width: 100,
+            render: (j) => formatCount(j.domainCount),
           },
           {
             title: "Subdomains",
             value: (j) => j.subdomainCount,
-            width: 110,
+            width: 115,
             render: (j) => formatCount(j.subdomainCount),
           },
           {
-            title: "Priority",
-            value: (j) => j.priority,
+            title: "Total",
+            value: (j) => j.totalCount,
+            width: 100,
+            render: (j) => formatCount(j.totalCount),
+          },
+          {
+            title: "Processed",
+            value: (j) => j.processedCount,
+            width: 110,
+            render: (j) => formatCount(j.processedCount),
+          },
+          {
+            title: "Valid",
+            value: (j) => j.validCount,
             width: 95,
-            render: (j) => (
-              <Tag color={j.priority >= 8 ? "red" : j.priority >= 5 ? "gold" : undefined}>P{j.priority}</Tag>
-            ),
+            render: (j) => formatCount(j.validCount),
           },
           {
             title: "Progress",
             value: (j) => j.totalCount,
-            width: 220,
+            width: 170,
             render: (j) => (
-              <Flex vertical gap={4}>
-                <span>
-                  {formatCount(j.processedCount)} / {formatCount(j.totalCount)} ({formatCount(j.validCount)}{" "}
-                  valid)
-                </span>
-                <Progress
-                  size="small"
-                  percent={(100 * j.processedCount) / (j.totalCount || 1)}
-                  strokeColor="#be123c"
-                  success={{ percent: (100 * j.validCount) / (j.totalCount || 1), strokeColor: "#047857" }}
-                  showInfo={false}
-                />
-              </Flex>
+              <Progress
+                size="small"
+                percent={(100 * j.processedCount) / (j.totalCount || 1)}
+                strokeColor="#be123c"
+                success={{ percent: (100 * j.validCount) / (j.totalCount || 1), strokeColor: "#047857" }}
+                showInfo={false}
+              />
             ),
           },
           {
@@ -922,29 +916,8 @@ function AuditJobsTable() {
 }
 
 export function JobList({ domain }: { domain?: string }) {
-  const [p, setParams] = useSearchParams();
   if (domain) return <AuditRunsGrid domain={domain} />;
-  const view = p.get("view") === "runs" || p.has("snapshot") || p.has("target") ? "runs" : "jobs";
-  return (
-    <Tabs
-      activeKey={view}
-      onChange={(nextKey) =>
-        setParams((prev) => {
-          const next = new URLSearchParams(prev);
-          if (nextKey === "runs") next.set("view", "runs");
-          else next.delete("view");
-          for (const key of ["page", "ordering", "q", "search", "stage", "snapshot", "atStage"]) {
-            next.delete(key);
-          }
-          return next;
-        })
-      }
-      items={[
-        { key: "jobs", label: "Audit Jobs (Job ID)", children: <AuditJobsTable /> },
-        { key: "runs", label: "Login-Page Runs", children: <AuditRunsGrid /> },
-      ]}
-    />
-  );
+  return <AuditJobsTable />;
 }
 
 export function AuditJobDetail({ jobId }: { jobId: string }) {
@@ -979,9 +952,6 @@ export function AuditJobDetail({ jobId }: { jobId: string }) {
               <Typography.Text strong>Job ID:</Typography.Text>
               <CopyValue value={job.jobId} label="Job ID" />
               <Status value={job.status} />
-              <Tag color={job.priority >= 8 ? "red" : job.priority >= 5 ? "gold" : undefined}>
-                P{job.priority}
-              </Tag>
             </Flex>
             <Link to={paths.app.audits.path}>Back to Audit Monitor</Link>
           </Flex>
@@ -1025,18 +995,6 @@ export function AuditJobDetail({ jobId }: { jobId: string }) {
             <Tag>Queued: {stageCounts.queued ?? 0}</Tag>
             <Tag color="blue">Running: {stageCounts.running ?? 0}</Tag>
             <Tag color="green">Done: {stageCounts.done ?? 0}</Tag>
-            {job.domains.length > 0 && (
-              <>
-                <Typography.Text type="secondary" style={{ marginInlineStart: 8 }}>
-                  Targets:
-                </Typography.Text>
-                {job.domains.map((d) => (
-                  <Tag key={d}>
-                    <TargetLink domain={d} />
-                  </Tag>
-                ))}
-              </>
-            )}
           </Flex>
         </Flex>
       </Card>

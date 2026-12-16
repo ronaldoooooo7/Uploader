@@ -13,7 +13,15 @@ import {
 } from "@/features/audit/audit-tables";
 import { useAuditConsole } from "@/features/audit/use-audit-console";
 
-function ConsoleView({ children, subtitle }: { children: ReactNode; subtitle?: string }) {
+function ConsoleView({
+  children,
+  subtitle,
+  showMetadataTag = true,
+}: {
+  children: ReactNode;
+  subtitle?: string;
+  showMetadataTag?: boolean;
+}) {
   const { isPending, isError, refresh } = useAuditConsole();
   useEffect(() => {
     const previous = document.title;
@@ -34,7 +42,7 @@ function ConsoleView({ children, subtitle }: { children: ReactNode; subtitle?: s
   return (
     <section>
       {subtitle && <Typography.Paragraph type="secondary">{subtitle}</Typography.Paragraph>}
-      <Tag style={{ marginBottom: 12 }}>Elastic metadata</Tag>
+      {showMetadataTag && <Tag style={{ marginBottom: 12 }}>Elastic metadata</Tag>}
       {children}
     </section>
   );
@@ -74,7 +82,7 @@ export function RecordsRoute() {
 }
 export function MonitorRoute() {
   return (
-    <ConsoleView subtitle="Monitor audit job batches by Job ID and drill into per-login-page runs.">
+    <ConsoleView showMetadataTag={false}>
       <JobList />
     </ConsoleView>
   );

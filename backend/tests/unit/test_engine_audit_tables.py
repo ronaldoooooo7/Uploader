@@ -366,8 +366,6 @@ def test_audit_jobs_list_and_detail_proxy_engine(monkeypatch):
                     "status": "running",
                     "domainCount": 1,
                     "subdomainCount": 2,
-                    "domains": ["cedar.test"],
-                    "priority": 7,
                     "createdAt": "2026-12-16T00:00:00Z",
                     "startedAt": "2026-12-16",
                     "endedAt": None,
@@ -382,8 +380,6 @@ def test_audit_jobs_list_and_detail_proxy_engine(monkeypatch):
                 "status": "running",
                 "domainCount": 1,
                 "subdomainCount": 2,
-                "domains": ["cedar.test"],
-                "priority": 7,
                 "createdAt": "2026-12-16T00:00:00Z",
                 "startedAt": "2026-12-16",
                 "endedAt": None,
@@ -420,7 +416,9 @@ def test_audit_jobs_list_and_detail_proxy_engine(monkeypatch):
     listed = get_table(AuditJobList, {"stage": "running", "page_size": 20})
     assert listed["count"] == 1
     assert listed["stages"] == {"running": 1, "queued": 0, "done": 0, "all": 1}
-    assert listed["results"][0]["domains"] == ["cedar.test"]
+    assert listed["results"][0]["domainCount"] == 1
+    assert "domains" not in listed["results"][0]
+    assert "priority" not in listed["results"][0]
     assert seen[0][2]["status"] == "running"
 
     req = APIRequestFactory().get("/", {"page_size": 10})
@@ -428,5 +426,7 @@ def test_audit_jobs_list_and_detail_proxy_engine(monkeypatch):
     detail_resp = AuditJobDetail.as_view()(req, job_id=job_id)
     assert detail_resp.status_code == 200
     assert detail_resp.data["job"]["stageCounts"] == {"queued": 1, "running": 1, "done": 0}
+    assert "domains" not in detail_resp.data["job"]
+    assert "priority" not in detail_resp.data["job"]
     assert detail_resp.data["results"][0]["jobId"] == job_id
     assert detail_resp.data["results"][0]["selectedStatuses"] == ["uncheck", "failed"]

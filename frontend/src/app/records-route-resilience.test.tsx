@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { RecordsRoute } from "@/app/routes/app/audit-console";
+import { MonitorRoute, RecordsRoute } from "@/app/routes/app/audit-console";
 import { api } from "@/lib/api-client";
 import { renderWithProviders } from "@/testing/test-utils";
 
@@ -73,5 +73,30 @@ describe("RecordsRoute without Engine", () => {
 
     expect(await screen.findByText("https://auth.elastic-only.example/login")).toBeInTheDocument();
     expect(await screen.findByText("Elastic metadata")).toBeInTheDocument();
+  });
+
+  it("renders MonitorRoute without description banner, Elastic metadata tag, or tabs", async () => {
+    vi.mocked(api.get).mockImplementation((url: string) => {
+      if (url.startsWith("/audit/console/")) {
+        return Promise.resolve({
+          data: {
+            source: "elastic",
+            targets: [],
+            audits: [],
+            counts: { targets: 0, records: 0, jobs: 0, stages: {} },
+          },
+        });
+      }
+      return Promise.resolve({
+        data: { results: [], count: 0, stages: { queued: 0, running: 0, done: 0, all: 0 } },
+      });
+    });
+
+    renderWithProviders(<MonitorRoute />, { route: "/audit-management/audits" });
+
+    expect(await screen.findByText("Audit jobs (by Job ID)")).toBeInTheDocument();
+    expect(screen.queryByText(/Monitor audit job batches/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Elastic metadata")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 });
