@@ -44,11 +44,14 @@ export function Detail({
   title,
   children,
   buttonClassName,
+  footerExtra,
 }: {
   label: ReactNode;
   title: string;
   children: ReactNode;
   buttonClassName?: string;
+  /** Extra node shown at the left of the modal footer (next to the Close button). */
+  footerExtra?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -60,7 +63,12 @@ export function Detail({
         open={open}
         title={title}
         onCancel={() => setOpen(false)}
-        footer={<Button onClick={() => setOpen(false)}>Close</Button>}
+        footer={
+          <Flex justify="space-between" align="center">
+            <span>{footerExtra}</span>
+            <Button onClick={() => setOpen(false)}>Close</Button>
+          </Flex>
+        }
         destroyOnHidden
       >
         {children}

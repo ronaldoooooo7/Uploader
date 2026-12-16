@@ -39,6 +39,34 @@ def metadata_search(body):
     return payload
 
 
+def subdomain_variants(value, domain):
+    """ES stores the subdomain *label* (``m``), while the Engine/console uses the
+    full hostname (``m.facebook.com``). Match either so bucket previews and the
+    records page find the same rows the console counted."""
+    if not value:
+        return []
+    variants = {value}
+    if domain and value.endswith("." + domain):
+        variants.add(value[: -len(domain) - 1])
+    elif domain and value != domain:
+        variants.add(f"{value}.{domain}")
+    return [variant for variant in variants if variant]
+
+
+def url_variants(value):
+    """ES stores some record URLs with ``http://`` while the Engine sends
+    ``https://`` (and vice versa). Match both schemes so a manual URL filter
+    still finds the rows the console counted."""
+    if not value:
+        return []
+    variants = {value}
+    parsed = urlsplit(value)
+    if parsed.scheme in ("http", "https"):
+        other = "https" if parsed.scheme == "http" else "http"
+        variants.add(urlunsplit((other, parsed.netloc, parsed.path, parsed.query, parsed.fragment)))
+    return [variant for variant in variants if variant]
+
+
 def terms(field, values):
     return {"bool": {"should": [{"terms": {name: values}} for name in (field, field + ".keyword")],
                      "minimum_should_match": 1}}
@@ -60,12 +88,26 @@ def public_url(value):
 def read_metadata(page, size, filters, ordering, advanced=None):
     offset = (page - 1) * size
     limit = max(0, min(size, MAX_RESULT_WINDOW - offset))
-    clauses = [
-        {"bool": {"should": [{"term": {field: value}}, {"term": {f"{field}.keyword": value}}],
-                  "minimum_should_match": 1}}
-        for field, value in filters.items()
-        if field in {"domain", "subdomain", "url", "sensitivity"} and value
-    ]
+    clauses = []
+    for field, value in filters.items():
+        if not value or field not in {"domain", "subdomain", "url", "sensitivity"}:
+            continue
+        if field == "subdomain":
+            variants = subdomain_variants(value, filters.get("domain"))
+            clauses.append({"bool": {"should": [
+                {"term": {name: variant}}
+                for variant in variants for name in ("subdomain", "subdomain.keyword")
+            ], "minimum_should_match": 1}})
+        elif field == "url":
+            variants = url_variants(value)
+            clauses.append({"bool": {"should": [
+                {"term": {name: variant}}
+                for variant in variants for name in ("url", "url.keyword")
+            ], "minimum_should_match": 1}})
+        else:
+            clauses.append({"bool": {"should": [{"term": {field: value}},
+                                                {"term": {f"{field}.keyword": value}}],
+                                      "minimum_should_match": 1}})
     status = filters.get("status")
     # Live index uses bruteforce_status with values uncheck/checked/valid/invalid;
     # map UI vocabulary (untried/unchecked) onto it.
