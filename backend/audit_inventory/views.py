@@ -253,7 +253,7 @@ class SubdomainComments(APIView):
 
 
 def _engine_page_links(request, page):
-    current = page["page"]
+    current = int(page.get("page") or request.query_params.get("page") or 1)
     url = request.build_absolute_uri()
     previous = None
     if page["previous"]:
@@ -406,6 +406,70 @@ class ConsoleOutcomeList(APIView):
         )
         previous, next_url = _engine_page_links(request, page)
         return Response({
+            "count": page["count"],
+            "results": page["results"],
+            "previous": previous,
+            "next": next_url,
+            "stages": page["stages"],
+            "elapsedMs": round((perf_counter() - started) * 1000),
+        })
+
+
+class AuditJobList(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = StandardPagination
+
+    @extend_schema(operation_id="audit_submission_jobs_list", responses={200: inline_serializer("AuditJobPage", fields={
+        "count": serializers.IntegerField(),
+        "next": serializers.URLField(allow_null=True),
+        "previous": serializers.URLField(allow_null=True),
+        "stages": serializers.DictField(child=serializers.IntegerField()),
+        "elapsedMs": serializers.IntegerField(),
+        "results": serializers.ListField(child=serializers.DictField()),
+    })})
+    def get(self, request, *args, **kwargs):
+        started = perf_counter()
+        size = self.pagination_class().get_page_size(request)
+        params = request.query_params.copy()
+        if not params.get("status") and (stage := params.get("stage")) and stage != "all":
+            params["status"] = stage
+        page = engine_tables.bruteforce_jobs(
+            params, size=size, page=request.query_params.get("page"),
+        )
+        previous, next_url = _engine_page_links(request, page)
+        return Response({
+            "count": page["count"],
+            "results": page["results"],
+            "previous": previous,
+            "next": next_url,
+            "stages": page.get("stages") or {},
+            "elapsedMs": round((perf_counter() - started) * 1000),
+        })
+
+
+class AuditJobDetail(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = StandardPagination
+
+    @extend_schema(operation_id="audit_submission_job_detail", responses={200: inline_serializer("AuditJobDetailPage", fields={
+        "job": serializers.DictField(),
+        "count": serializers.IntegerField(),
+        "next": serializers.URLField(allow_null=True),
+        "previous": serializers.URLField(allow_null=True),
+        "stages": serializers.DictField(child=serializers.IntegerField()),
+        "elapsedMs": serializers.IntegerField(),
+        "results": serializers.ListField(child=serializers.DictField()),
+    })})
+    def get(self, request, job_id, *args, **kwargs):
+        started = perf_counter()
+        job = engine_tables.bruteforce_job_detail(str(job_id))
+        size = self.pagination_class().get_page_size(request)
+        page = engine_tables.bruteforce_page(
+            request.query_params, size=size, page=request.query_params.get("page"), job_id=str(job_id),
+        )
+        previous, next_url = _engine_page_links(request, page)
+        return Response({
+            "job": job,
             "count": page["count"],
             "results": page["results"],
             "previous": previous,

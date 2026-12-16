@@ -60,12 +60,34 @@ def audit_data(job, domain=None, subdomain=None):
     raw_subdomain = subdomain["subdomain"] if subdomain is not None else job["subdomain"]
     login_url = subdomain["loginUrl"] if subdomain is not None else job.get("loginUrl")
     return {
-        "id": str(job["id"]), "target": target_domain, "subdomain": _hostname(raw_subdomain, target_domain),
+        "id": str(job["id"]), "jobId": str(job["jobId"]) if job.get("jobId") else None,
+        "target": target_domain, "subdomain": _hostname(raw_subdomain, target_domain),
         "loginPage": login_url or "", "sensitivity": "", "stage": job["status"],
-        "priority": job["priority"], "total": job["totalCount"], "checked": job["processedCount"],
+        "priority": job["priority"], "selectedStatuses": list(job.get("selectedStatuses") or []),
+        "total": job["totalCount"], "checked": job["processedCount"],
         "valid": job["validCount"], "createdAt": job.get("createdAt"),
         "startedAt": job.get("startedAt"), "endedAt": job.get("endedAt"), "screenshots": [],
     }
+
+
+def audit_job_data(job):
+    payload = {
+        "jobId": str(job["jobId"]),
+        "totalCount": job["totalCount"],
+        "processedCount": job["processedCount"],
+        "validCount": job["validCount"],
+        "status": job["status"],
+        "domainCount": job.get("domainCount", len(job.get("domains") or [])),
+        "subdomainCount": job.get("subdomainCount", 0),
+        "domains": list(job.get("domains") or []),
+        "priority": job.get("priority", 0),
+        "createdAt": job.get("createdAt") or job.get("CreatedAt"),
+        "startedAt": job.get("startedAt") or job.get("StartedAt"),
+        "endedAt": job.get("endedAt") or job.get("EndAt"),
+    }
+    if "stageCounts" in job:
+        payload["stageCounts"] = dict(job["stageCounts"])
+    return payload
 
 
 def get_profile(domain):

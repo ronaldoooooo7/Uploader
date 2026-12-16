@@ -16,6 +16,7 @@ import {
   Space,
   Statistic,
   Table,
+  Tabs,
   Tag,
   Typography,
 } from "antd";
@@ -31,6 +32,7 @@ import {
   countryLabel,
   href,
   matchCount,
+  type AuditJob,
   type Target,
   type Job,
   type CredentialRecord,
@@ -38,7 +40,13 @@ import {
 
 import { Comments, CopyValues, ProfileEditor, QueueDialog, SubdomainEditor } from "./audit-dialogs";
 import { useAuditConsole } from "./use-audit-console";
-import { useAuditPage, useAuditRecords, useAuditTarget } from "./api/get-console";
+import {
+  useAuditJobDetail,
+  useAuditJobs,
+  useAuditPage,
+  useAuditRecords,
+  useAuditTarget,
+} from "./api/get-console";
 import { CopyValue } from "./copy-value";
 function recordLink(target: string, status = "", url = "") {
   return href(paths.app.records.path, { target, status, url });
@@ -477,35 +485,58 @@ export function RecordList() {
     </>
   );
 }
-export function JobList({ domain }: { domain?: string }) {
+export function AuditJobLink({ jobId }: { jobId: string }) {
+  return (
+    <Link to={paths.app.audits.path + "/" + encodeURIComponent(jobId)} title={jobId}>
+      <Typography.Text code>{jobId.slice(0, 8)}&hellip;</Typography.Text>
+    </Link>
+  );
+}
+
+function AuditRunsGrid({
+  domain,
+  jobId,
+  externalPage,
+}: {
+  domain?: string;
+  jobId?: string;
+  externalPage?: {
+    data?: { count: number; results: Job[]; stages?: Record<string, number>; elapsedMs?: number };
+    isFetching: boolean;
+    isError: boolean;
+    refetch: () => unknown;
+  };
+}) {
   const {
     data: { audits, counts },
     refresh,
   } = useAuditConsole();
   const [updated, setUpdated] = useState(() => new Date());
   useEffect(() => {
-    if (domain) return;
+    if (domain || jobId) return;
     const id = setInterval(() => {
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       refresh();
       setUpdated(new Date());
     }, 60000);
     return () => clearInterval(id);
-  }, [domain, refresh]);
+  }, [domain, jobId, refresh]);
   const [p, setParams] = useSearchParams();
   const jobParams = new URLSearchParams(p);
   if (domain) jobParams.set("target", domain);
-  const page = useAuditPage<Job>("jobs", jobParams, true, domain ? 10 : 20);
+  const ownedPage = useAuditPage<Job>("jobs", jobParams, !externalPage, domain ? 10 : 20);
+  const page = externalPage ?? ownedPage;
+  const scoped = Boolean(domain || jobId);
   return (
     <Flex vertical gap={16}>
-      {page.isError && (
+      {!externalPage && page.isError && (
         <Alert
           type="error"
           title="Could not load audit jobs"
           action={<Button onClick={() => void page.refetch()}>Retry</Button>}
         />
       )}
-      {!domain && (
+      {!scoped && (
         <Row gutter={[12, 12]}>
           {[
             ["Queued Login Pages", "queued", "Ordered by queue priority (0-10)"],
@@ -534,7 +565,7 @@ export function JobList({ domain }: { domain?: string }) {
       )}
       <AuditGrid<Job>
         extra={
-          !domain && (
+          !scoped && (
             <Space wrap>
               <Typography.Text type="secondary">
                 Auto-refresh: 1 min &middot; Updated {updated.toLocaleTimeString()}
@@ -543,15 +574,24 @@ export function JobList({ domain }: { domain?: string }) {
             </Space>
           )
         }
-        title={domain ? "Per-Login-Page Audit Breakdown" : "Audit jobs"}
+        title={
+          domain ? "Per-Login-Page Audit Breakdown" : jobId ? "Login-Page Audit Runs" : "Login-page runs"
+        }
         pageSize={domain ? 10 : 20}
         initialSort={["Login Page URL", "ascend"]}
-        emptyText={domain ? "No matching login-page audits" : "No audit jobs in this stage"}
+        emptyText={scoped ? "No matching login-page audits" : "No audit jobs in this stage"}
         searchPlaceholder={
-          domain ? "Filter login URL or subdomain\u2026" : "Filter by login URL, target, or subdomain\u2026"
+          domain
+            ? "Filter login URL or subdomain\u2026"
+            : "Filter by login URL, target, subdomain, or Job ID\u2026"
         }
         searchText={(job) =>
-          [job.loginPage, job.subdomain, ...(!domain ? [job.target, job.sensitivity] : [])].join(" ")
+          [
+            job.loginPage,
+            job.subdomain,
+            job.jobId ?? "",
+            ...(!domain ? [job.target, job.sensitivity] : []),
+          ].join(" ")
         }
         advanced={false}
         rows={page.data?.results ?? []}
@@ -560,6 +600,7 @@ export function JobList({ domain }: { domain?: string }) {
           elapsedMs: page.data?.elapsedMs,
           loading: page.isFetching,
           ordering: {
+            "Job ID": "jobId",
             "Login Page URL": "login_page__url",
             Sensitivity: "login_page__sensitivity",
             "Target (Domain)": "login_page__subdomain__target__domain",
@@ -581,7 +622,7 @@ export function JobList({ domain }: { domain?: string }) {
               options={["all", "queued", "running", "done"].map((value) => ({
                 value,
                 label:
-                  (value === "all" && !domain ? "All Jobs" : value.charAt(0).toUpperCase() + value.slice(1)) +
+                  (value === "all" && !scoped ? "All Runs" : value.charAt(0).toUpperCase() + value.slice(1)) +
                   " (" +
                   (page.data?.stages?.[value] ?? 0) +
                   ")",
@@ -595,8 +636,8 @@ export function JobList({ domain }: { domain?: string }) {
                 })
               }
             />
-            <PeriodTag />
-            {p.get("snapshot") && (
+            {!jobId && <PeriodTag />}
+            {!jobId && p.get("snapshot") && (
               <Tag>
                 {p.get("atStage")} at {date(p.get("snapshot"))}
               </Tag>
@@ -630,6 +671,16 @@ export function JobList({ domain }: { domain?: string }) {
               </Flex>
             ),
           },
+          ...(!jobId
+            ? [
+                {
+                  title: "Job ID",
+                  value: (j: Job) => j.jobId ?? "",
+                  width: 155,
+                  render: (j: Job) => (j.jobId ? <AuditJobLink jobId={j.jobId} /> : <span>&mdash;</span>),
+                },
+              ]
+            : []),
           {
             title: "Sensitivity",
             value: (j) => j.sensitivity,
@@ -659,6 +710,20 @@ export function JobList({ domain }: { domain?: string }) {
             ),
           },
           {
+            title: "Statuses",
+            value: (j) => (j.selectedStatuses ?? []).join(", "),
+            render: (j) =>
+              j.selectedStatuses?.length ? (
+                <Flex gap={4} wrap="wrap">
+                  {j.selectedStatuses.map((s) => (
+                    <Tag key={s}>{s}</Tag>
+                  ))}
+                </Flex>
+              ) : (
+                <span>&mdash;</span>
+              ),
+          },
+          {
             title: "Process Start Date",
             value: (j) => j.startedAt ?? "",
             render: (j) => auditDate(j.startedAt),
@@ -678,6 +743,304 @@ export function JobList({ domain }: { domain?: string }) {
           },
         ]}
       />
+    </Flex>
+  );
+}
+
+function AuditJobsTable() {
+  const [p, setParams] = useSearchParams();
+  const page = useAuditJobs(p, true, 20);
+  const stages = page.data?.stages;
+  return (
+    <Flex vertical gap={16}>
+      {page.isError && (
+        <Alert
+          type="error"
+          title="Could not load audit jobs"
+          action={<Button onClick={() => void page.refetch()}>Retry</Button>}
+        />
+      )}
+      <Row gutter={[12, 12]}>
+        {[
+          ["Queued Jobs", "queued", "Submissions waiting to start"],
+          ["Running Jobs", "running", "Active audit submissions"],
+          ["Completed Jobs", "done", "All subdomains finished"],
+          ["Total Jobs", "all", "Select any Job ID to inspect details"],
+        ].map(([label, stage, helper]) => (
+          <Col xs={24} sm={12} lg={6} key={stage}>
+            <Card size="small">
+              <Statistic
+                title={label}
+                value={stages?.[stage] ?? 0}
+                formatter={(value) => formatCount(Number(value ?? 0))}
+              />
+              <Typography.Text type="secondary">{helper}</Typography.Text>
+            </Card>
+          </Col>
+        ))}
+      </Row>
+      <AuditGrid<AuditJob>
+        extra={<Link to={paths.app.targets.path}>Queue Targets</Link>}
+        title="Audit jobs (by Job ID)"
+        pageSize={20}
+        initialSort={["Created", "descend"]}
+        emptyText="No audit jobs match your filters"
+        searchPlaceholder="Search by Job ID or target domain\u2026"
+        searchText={(j) => [j.jobId, ...j.domains].join(" ")}
+        advanced={false}
+        rows={page.data?.results ?? []}
+        rowKey={(j) => j.jobId}
+        remote={{
+          total: page.data?.count ?? 0,
+          elapsedMs: page.data?.elapsedMs,
+          loading: page.isFetching,
+          hideColumnFilters: true,
+          ordering: {
+            "Job ID": "jobId",
+            Targets: "domainCount",
+            Subdomains: "subdomainCount",
+            Priority: "priority",
+            Progress: "totalCount",
+            Created: "createdAt",
+            "Start Date": "startedAt",
+            "End Date": "endedAt",
+          },
+        }}
+        filters={
+          <Segmented
+            className="audit-stages"
+            aria-label="Job status"
+            value={p.get("stage") || "all"}
+            options={["all", "queued", "running", "done"].map((value) => ({
+              value,
+              label:
+                (value === "all" ? "All Jobs" : value.charAt(0).toUpperCase() + value.slice(1)) +
+                " (" +
+                (stages?.[value] ?? 0) +
+                ")",
+            }))}
+            onChange={(v) =>
+              setParams((n) => {
+                if (v === "all") n.delete("stage");
+                else n.set("stage", v);
+                n.delete("page");
+                return n;
+              })
+            }
+          />
+        }
+        fields={[
+          {
+            title: "Job ID",
+            value: (j) => j.jobId,
+            width: 220,
+            render: (j) => (
+              <Flex vertical gap={4}>
+                <AuditJobLink jobId={j.jobId} />
+                <span>
+                  <Status value={j.status} />
+                </span>
+              </Flex>
+            ),
+          },
+          {
+            title: "Targets",
+            value: (j) => j.domainCount,
+            width: 240,
+            render: (j) =>
+              j.domains.length ? (
+                <Flex wrap="wrap" gap={4} align="center">
+                  {j.domains.slice(0, 3).map((d) => (
+                    <TargetLink key={d} domain={d} />
+                  ))}
+                  {j.domains.length > 3 && <Tag>+{j.domains.length - 3}</Tag>}
+                </Flex>
+              ) : (
+                <span>{formatCount(j.domainCount)} targets</span>
+              ),
+          },
+          {
+            title: "Subdomains",
+            value: (j) => j.subdomainCount,
+            width: 110,
+            render: (j) => formatCount(j.subdomainCount),
+          },
+          {
+            title: "Priority",
+            value: (j) => j.priority,
+            width: 95,
+            render: (j) => (
+              <Tag color={j.priority >= 8 ? "red" : j.priority >= 5 ? "gold" : undefined}>P{j.priority}</Tag>
+            ),
+          },
+          {
+            title: "Progress",
+            value: (j) => j.totalCount,
+            width: 220,
+            render: (j) => (
+              <Flex vertical gap={4}>
+                <span>
+                  {formatCount(j.processedCount)} / {formatCount(j.totalCount)} ({formatCount(j.validCount)}{" "}
+                  valid)
+                </span>
+                <Progress
+                  size="small"
+                  percent={(100 * j.processedCount) / (j.totalCount || 1)}
+                  strokeColor="#be123c"
+                  success={{ percent: (100 * j.validCount) / (j.totalCount || 1), strokeColor: "#047857" }}
+                  showInfo={false}
+                />
+              </Flex>
+            ),
+          },
+          {
+            title: "Created",
+            value: (j) => j.createdAt ?? "",
+            render: (j) => auditDate(j.createdAt),
+          },
+          {
+            title: "Start Date",
+            value: (j) => j.startedAt ?? "",
+            render: (j) => auditDate(j.startedAt),
+          },
+          {
+            title: "End Date",
+            value: (j) => j.endedAt ?? "",
+            render: (j) => auditDate(j.endedAt),
+          },
+          {
+            title: "Details",
+            value: (j) => j.jobId,
+            render: (j) => (
+              <Link to={paths.app.audits.path + "/" + encodeURIComponent(j.jobId)}>View details &rarr;</Link>
+            ),
+          },
+        ]}
+      />
+    </Flex>
+  );
+}
+
+export function JobList({ domain }: { domain?: string }) {
+  const [p, setParams] = useSearchParams();
+  if (domain) return <AuditRunsGrid domain={domain} />;
+  const view = p.get("view") === "runs" || p.has("snapshot") || p.has("target") ? "runs" : "jobs";
+  return (
+    <Tabs
+      activeKey={view}
+      onChange={(nextKey) =>
+        setParams((prev) => {
+          const next = new URLSearchParams(prev);
+          if (nextKey === "runs") next.set("view", "runs");
+          else next.delete("view");
+          for (const key of ["page", "ordering", "q", "search", "stage", "snapshot", "atStage"]) {
+            next.delete(key);
+          }
+          return next;
+        })
+      }
+      items={[
+        { key: "jobs", label: "Audit Jobs (Job ID)", children: <AuditJobsTable /> },
+        { key: "runs", label: "Login-Page Runs", children: <AuditRunsGrid /> },
+      ]}
+    />
+  );
+}
+
+export function AuditJobDetail({ jobId }: { jobId: string }) {
+  const [p] = useSearchParams();
+  const query = useAuditJobDetail(jobId, p, true, 20);
+  if (query.isPending) return <Typography.Text>Loading audit job details&hellip;</Typography.Text>;
+  if (query.isError && "status" in query.error && query.error.status === 404) {
+    return (
+      <Card title="Audit Job Not Found">
+        <Typography.Paragraph>No audit job found for &quot;{jobId}&quot;.</Typography.Paragraph>
+        <Link to={paths.app.audits.path}>Return to Audit Monitor</Link>
+      </Card>
+    );
+  }
+  if (query.isError || !query.data?.job) {
+    return (
+      <Alert
+        type="error"
+        title="Could not load audit job details"
+        action={<Button onClick={() => void query.refetch()}>Retry</Button>}
+      />
+    );
+  }
+  const job = query.data.job;
+  const stageCounts = job.stageCounts ?? {};
+  return (
+    <Flex vertical gap={16}>
+      <Card>
+        <Flex vertical gap={12}>
+          <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
+            <Flex align="center" gap={8} wrap="wrap">
+              <Typography.Text strong>Job ID:</Typography.Text>
+              <CopyValue value={job.jobId} label="Job ID" />
+              <Status value={job.status} />
+              <Tag color={job.priority >= 8 ? "red" : job.priority >= 5 ? "gold" : undefined}>
+                P{job.priority}
+              </Tag>
+            </Flex>
+            <Link to={paths.app.audits.path}>Back to Audit Monitor</Link>
+          </Flex>
+          <div>
+            <Typography.Text type="secondary">
+              Overall Progress: {formatCount(job.processedCount)} / {formatCount(job.totalCount)} credentials
+              checked ({formatCount(job.validCount)} valid)
+            </Typography.Text>
+            <Progress
+              percent={Math.round((100 * job.processedCount) / (job.totalCount || 1))}
+              strokeColor="#be123c"
+              success={{
+                percent: Math.round((100 * job.validCount) / (job.totalCount || 1)),
+                strokeColor: "#047857",
+              }}
+            />
+          </div>
+          <Row gutter={[12, 12]}>
+            {[
+              ["Total Credentials", formatCount(job.totalCount)],
+              ["Processed", formatCount(job.processedCount)],
+              ["Valid", formatCount(job.validCount)],
+              ["Targets", formatCount(job.domainCount)],
+              ["Subdomains", formatCount(job.subdomainCount)],
+              ["Created", auditDate(job.createdAt)],
+              ["Started", auditDate(job.startedAt)],
+              ["Ended", auditDate(job.endedAt)],
+            ].map(([label, val]) => (
+              <Col xs={12} sm={8} md={6} lg={3} key={String(label)}>
+                <Card size="small">
+                  <Typography.Text type="secondary" style={{ display: "block", fontSize: 12 }}>
+                    {label}
+                  </Typography.Text>
+                  <Typography.Text strong>{val}</Typography.Text>
+                </Card>
+              </Col>
+            ))}
+          </Row>
+          <Flex gap={8} wrap="wrap" align="center">
+            <Typography.Text type="secondary">Subdomain stages:</Typography.Text>
+            <Tag>Queued: {stageCounts.queued ?? 0}</Tag>
+            <Tag color="blue">Running: {stageCounts.running ?? 0}</Tag>
+            <Tag color="green">Done: {stageCounts.done ?? 0}</Tag>
+            {job.domains.length > 0 && (
+              <>
+                <Typography.Text type="secondary" style={{ marginInlineStart: 8 }}>
+                  Targets:
+                </Typography.Text>
+                {job.domains.map((d) => (
+                  <Tag key={d}>
+                    <TargetLink domain={d} />
+                  </Tag>
+                ))}
+              </>
+            )}
+          </Flex>
+        </Flex>
+      </Card>
+      <AuditRunsGrid jobId={jobId} externalPage={query} />
     </Flex>
   );
 }
@@ -743,7 +1106,7 @@ function BucketPreview({ job, status }: { job: Job; status: string }) {
       <Flex vertical gap={6} style={{ marginBottom: 12 }}>
         <Flex align="center" gap={6}>
           <Tag color="blue">Login page</Tag>
-          <Typography.Text strong>{job.loginPage || "—"}</Typography.Text>
+          <Typography.Text strong>{job.loginPage || "\u2014"}</Typography.Text>
         </Flex>
         <Flex align="center" gap={6}>
           <Tag color="geekblue">Records</Tag>

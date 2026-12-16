@@ -4,7 +4,13 @@ import { Link, useParams } from "react-router-dom";
 
 import { paths } from "@/config/paths";
 import { AuditOverview } from "@/features/audit/audit-overview";
-import { JobList, RecordList, TargetList, TargetProfile } from "@/features/audit/audit-tables";
+import {
+  AuditJobDetail,
+  JobList,
+  RecordList,
+  TargetList,
+  TargetProfile,
+} from "@/features/audit/audit-tables";
 import { useAuditConsole } from "@/features/audit/use-audit-console";
 
 function ConsoleView({ children, subtitle }: { children: ReactNode; subtitle?: string }) {
@@ -68,8 +74,19 @@ export function RecordsRoute() {
 }
 export function MonitorRoute() {
   return (
-    <ConsoleView subtitle="Keyed by login page URL. Select any counter to drill down or inspect job outcomes.">
+    <ConsoleView subtitle="Monitor audit job batches by Job ID and drill into per-login-page runs.">
       <JobList />
+    </ConsoleView>
+  );
+}
+export function AuditJobDetailRoute() {
+  const { jobId = "" } = useParams();
+  return (
+    <ConsoleView>
+      <nav aria-label="Audit job breadcrumb">
+        <Link to={paths.app.audits.path}>Audit Monitor</Link> / {jobId}
+      </nav>
+      <AuditJobDetail key={jobId} jobId={jobId} />
     </ConsoleView>
   );
 }

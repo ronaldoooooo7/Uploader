@@ -15,6 +15,8 @@ EXPECTED_OPERATIONS = {
     ("get", "/api/audit/metadata-summary/"),
     ("get", "/api/audit/targets/"),
     ("get", "/api/audit/jobs/"),
+    ("get", "/api/audit/audit-jobs/"),
+    ("get", "/api/audit/audit-jobs/{job_id}/"),
     ("get", "/api/audit/targets/{domain}/"),
     ("get", "/api/audit/subdomains/{hostname}/comments/"),
     ("patch", "/api/audit/targets/{target_id}/enrichment/"),

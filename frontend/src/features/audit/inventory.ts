@@ -60,12 +60,14 @@ export type CredentialRecord = {
 };
 export type Job = {
   id: string;
+  jobId?: string | null;
   loginPage: string;
   sensitivity: string;
   target: string;
   subdomain: string;
   stage: string;
   priority: number;
+  selectedStatuses?: string[];
   createdAt: string | null;
   startedAt: string | null;
   endedAt: string | null;
@@ -75,6 +77,21 @@ export type Job = {
   unchecked?: number;
   valid?: number;
   invalid?: number;
+};
+export type AuditJob = {
+  jobId: string;
+  totalCount: number;
+  processedCount: number;
+  validCount: number;
+  status: string;
+  domainCount: number;
+  subdomainCount: number;
+  domains: string[];
+  priority: number;
+  createdAt: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  stageCounts?: Record<string, number>;
 };
 export type SubdomainComment = {
   id: string;

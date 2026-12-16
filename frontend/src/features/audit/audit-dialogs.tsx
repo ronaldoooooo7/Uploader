@@ -22,7 +22,7 @@ import {
 } from "antd";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { paths } from "@/config/paths";
 import { api } from "@/lib/api-client";
 import { ApiError } from "@/lib/api-error";
@@ -279,12 +279,16 @@ export function QueueDialog({
           setSubmitError(null);
           try {
             const response = await api.post<{
+              jobId?: string;
               results?: { subdomainId: number; status: string; message?: string }[];
             }>("/audit/queue/", { entries, selectedStatuses: fallbackStatuses });
             const results = response.data?.results ?? [];
+            const jobId = response.data?.jobId;
             const errors = results.filter((item) => item.status === "error");
             await Promise.all([
               queryClient.invalidateQueries({ queryKey: ["audit-page"] }),
+              queryClient.invalidateQueries({ queryKey: ["audit-jobs"] }),
+              queryClient.invalidateQueries({ queryKey: ["audit-job-detail"] }),
               queryClient.invalidateQueries({ queryKey: ["audit-console"] }),
               queryClient.invalidateQueries({ queryKey: ["audit-target"] }),
             ]);
@@ -294,7 +298,20 @@ export function QueueDialog({
               message.error(first);
               return;
             }
-            message.success(`Enqueued ${results.length || entries.length} subdomain(s) for audit.`);
+            const count = results.length || entries.length;
+            message.success(
+              jobId ? (
+                <span>
+                  Enqueued {count} subdomain(s) for audit (Job{" "}
+                  <Link to={paths.app.audits.path + "/" + encodeURIComponent(jobId)}>
+                    {jobId.slice(0, 8)}
+                  </Link>
+                  ).
+                </span>
+              ) : (
+                `Enqueued ${count} subdomain(s) for audit.`
+              ),
+            );
             setOpen(false);
           } catch (error) {
             const details =

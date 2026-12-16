@@ -4,7 +4,14 @@ from django.http import QueryDict
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from audit_inventory import engine_tables
-from audit_inventory.views import ConsoleOutcomeList, ConsoleSnapshot, ConsoleTargetList, CredentialRecords
+from audit_inventory.views import (
+    AuditJobDetail,
+    AuditJobList,
+    ConsoleOutcomeList,
+    ConsoleSnapshot,
+    ConsoleTargetList,
+    CredentialRecords,
+)
 from offline_technology.engine_client import EngineUnavailable
 from offline_technology.views import TechnologyPropertyListView
 
@@ -337,3 +344,89 @@ def test_console_snapshot_and_records_succeed_when_engine_unavailable(monkeypatc
     assert records["source"] == "elastic"
     assert records["count"] == 1
     assert records["results"][0]["target"] == "elastic-only.example"
+
+
+def test_audit_jobs_list_and_detail_proxy_engine(monkeypatch):
+    job_id = "11111111-2222-3333-4444-555555555555"
+    seen = []
+
+    def request(method, resource, *, params=None):
+        seen.append((method, resource, params))
+        if resource == "bruteforce-jobs/":
+            return {
+                "count": 1,
+                "next": None,
+                "previous": None,
+                "stages": {"running": 1, "queued": 0, "done": 0, "all": 1},
+                "results": [{
+                    "jobId": job_id,
+                    "totalCount": 25,
+                    "processedCount": 10,
+                    "validCount": 3,
+                    "status": "running",
+                    "domainCount": 1,
+                    "subdomainCount": 2,
+                    "domains": ["cedar.test"],
+                    "priority": 7,
+                    "createdAt": "2026-12-16T00:00:00Z",
+                    "startedAt": "2026-12-16",
+                    "endedAt": None,
+                }],
+            }
+        if resource == f"bruteforce-jobs/{job_id}/":
+            return {
+                "jobId": job_id,
+                "totalCount": 25,
+                "processedCount": 10,
+                "validCount": 3,
+                "status": "running",
+                "domainCount": 1,
+                "subdomainCount": 2,
+                "domains": ["cedar.test"],
+                "priority": 7,
+                "createdAt": "2026-12-16T00:00:00Z",
+                "startedAt": "2026-12-16",
+                "endedAt": None,
+                "stageCounts": {"queued": 1, "running": 1, "done": 0},
+            }
+        if resource == f"bruteforce-page/{job_id}/":
+            return {
+                "count": 1,
+                "page": 1,
+                "next": None,
+                "previous": None,
+                "stages": {"running": 1, "queued": 1, "done": 0, "all": 2},
+                "results": [{
+                    "id": 9,
+                    "subdomainId": 2,
+                    "jobId": job_id,
+                    "domain": "cedar.test",
+                    "subdomain": "www",
+                    "loginUrl": "https://www.cedar.test/login",
+                    "totalCount": 15,
+                    "processedCount": 10,
+                    "validCount": 3,
+                    "status": "running",
+                    "priority": 7,
+                    "selectedStatuses": ["uncheck", "failed"],
+                    "createdAt": "2026-12-16T00:00:00Z",
+                    "startedAt": "2026-12-16",
+                    "endedAt": None,
+                }],
+            }
+        raise AssertionError(f"Unexpected call {resource}")
+
+    monkeypatch.setattr(engine_tables.engine_client, "request", request)
+    listed = get_table(AuditJobList, {"stage": "running", "page_size": 20})
+    assert listed["count"] == 1
+    assert listed["stages"] == {"running": 1, "queued": 0, "done": 0, "all": 1}
+    assert listed["results"][0]["domains"] == ["cedar.test"]
+    assert seen[0][2]["status"] == "running"
+
+    req = APIRequestFactory().get("/", {"page_size": 10})
+    force_authenticate(req, user=SimpleNamespace(is_authenticated=True, is_superuser=False))
+    detail_resp = AuditJobDetail.as_view()(req, job_id=job_id)
+    assert detail_resp.status_code == 200
+    assert detail_resp.data["job"]["stageCounts"] == {"queued": 1, "running": 1, "done": 0}
+    assert detail_resp.data["results"][0]["jobId"] == job_id
+    assert detail_resp.data["results"][0]["selectedStatuses"] == ["uncheck", "failed"]

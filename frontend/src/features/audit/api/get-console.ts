@@ -2,7 +2,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 
 import { api } from "@/lib/api-client";
 import { useUser } from "@/lib/auth";
-import type { ConsoleData, CredentialRecord, Job, SubdomainComment, Target } from "../inventory";
+import type { AuditJob, ConsoleData, CredentialRecord, Job, SubdomainComment, Target } from "../inventory";
 import { withServerSearch } from "../server-search";
 
 type MetadataRank = { domain: string; records: number; valid: number; checked: number };
@@ -104,6 +104,49 @@ export function useAuditPage<Row extends Target | Job>(
           elapsedMs?: number;
           source?: ConsoleData["source"];
         }>("/audit/" + kind + "/", { params: query, signal })
+      ).data,
+  });
+}
+
+export function useAuditJobs(params: URLSearchParams, enabled: boolean, size: number) {
+  const id = useUser().data?.id;
+  const query = new URLSearchParams(params);
+  if (!query.has("page_size")) query.set("page_size", String(size));
+  const search = query.get("q");
+  if (search) query.set("search", search);
+  return useQuery({
+    queryKey: ["audit-jobs", id, query.toString()],
+    enabled: enabled && id !== undefined,
+    queryFn: async ({ signal }) =>
+      (
+        await api.get<{
+          count: number;
+          results: AuditJob[];
+          stages?: Record<string, number>;
+          elapsedMs?: number;
+        }>("/audit/audit-jobs/", { params: query, signal })
+      ).data,
+  });
+}
+
+export function useAuditJobDetail(jobId: string, params: URLSearchParams, enabled: boolean, size: number) {
+  const id = useUser().data?.id;
+  const query = new URLSearchParams(params);
+  if (!query.has("page_size")) query.set("page_size", String(size));
+  const search = query.get("q");
+  if (search) query.set("search", search);
+  return useQuery({
+    queryKey: ["audit-job-detail", id, jobId, query.toString()],
+    enabled: enabled && id !== undefined && Boolean(jobId),
+    queryFn: async ({ signal }) =>
+      (
+        await api.get<{
+          job: AuditJob;
+          count: number;
+          results: Job[];
+          stages?: Record<string, number>;
+          elapsedMs?: number;
+        }>("/audit/audit-jobs/" + encodeURIComponent(jobId) + "/", { params: query, signal })
       ).data,
   });
 }
