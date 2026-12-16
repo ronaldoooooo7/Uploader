@@ -43,7 +43,7 @@ def bruteforce_page(params, *, size, page=None, job_id=None):
         query["search"] = search
     if page:
         query["page"] = page
-    resource = f"bruteforce-page/{job_id}/" if job_id is not None else "bruteforce-page/"
+    resource = f"bruteforce-page/{job_id}/" if job_id is not None else "bruteforces/"
     payload = engine_client.request("GET", resource, params=query)
     return {**payload, "results": [engine_profile.audit_data(row) for row in payload["results"]]}
 

@@ -52,7 +52,7 @@ def test_engine_tables_with_test_only_inventory(monkeypatch):
                 "previous": "http://engine.test/previous/",
                 "results": [{**domain, "subdomains": [subdomain]}],
             }
-        assert resource == "bruteforce-page/"
+        assert resource == "bruteforces/"
         if params.get("stage") == "queued":
             return {
                 "count": 0, "page": 1, "next": None, "previous": None,
@@ -86,7 +86,7 @@ def test_engine_tables_with_test_only_inventory(monkeypatch):
 
     calls.clear()
     snapshot = get_table(ConsoleSnapshot, {})
-    assert [resource for _, resource, _ in calls] == ["target-page/", "bruteforce-page/"]
+    assert [resource for _, resource, _ in calls] == ["target-page/", "bruteforces/"]
     assert snapshot["counts"] == {"targets": 545, "records": 99, "jobs": 1, "stages": {"done": 1, "all": 1}}
 
 

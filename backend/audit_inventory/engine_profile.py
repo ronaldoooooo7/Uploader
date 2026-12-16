@@ -97,7 +97,7 @@ def get_profile(domain):
     while True:
         page = engine_client.request(
             "GET",
-            "bruteforce-page/",
+            "bruteforces/",
             params={
                 "target": row["domain"],
                 "page_size": 500,

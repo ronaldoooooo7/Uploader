@@ -25,7 +25,7 @@ def test_profile_maps_multiple_engine_subdomains_and_audit_dates(monkeypatch):
         assert method == "GET"
         if resource == "domains/fixture.example/":
             return domain
-        assert resource == "bruteforce-page/"
+        assert resource == "bruteforces/"
         assert params["target"] == "fixture.example"
         return {"results": jobs, "next": None}
 
