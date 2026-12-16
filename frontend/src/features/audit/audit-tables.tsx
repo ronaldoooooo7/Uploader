@@ -604,6 +604,7 @@ function AuditRunsGrid({
             "Login Page URL": "login_page__url",
             ...(!domain ? { "Target (Domain)": "login_page__subdomain__target__domain" } : {}),
             Subdomain: "login_page__subdomain__hostname",
+            "Audit status": "status",
             Priority: "priority",
             "Selected credential statuses": "selectedStatuses",
             "Process Start Date": "started_at",
@@ -654,12 +655,7 @@ function AuditRunsGrid({
               b.priority - a.priority ||
               a.loginPage.localeCompare(b.loginPage),
             render: (job) => (
-              <Flex vertical gap={4}>
-                <Typography.Text ellipsis={{ tooltip: job.loginPage }}>{job.loginPage}</Typography.Text>
-                <span>
-                  <Status value={job.stage} />
-                </span>
-              </Flex>
+              <Typography.Text ellipsis={{ tooltip: job.loginPage }}>{job.loginPage}</Typography.Text>
             ),
           },
           ...(!domain
@@ -672,6 +668,12 @@ function AuditRunsGrid({
               ]
             : []),
           { title: "Subdomain", value: (j) => j.subdomain, width: 200 },
+          {
+            title: "Audit status",
+            value: (j) => j.stage,
+            width: 115,
+            render: (j) => <Status value={j.stage} />,
+          },
           {
             title: "Priority",
             value: (j) => j.priority,

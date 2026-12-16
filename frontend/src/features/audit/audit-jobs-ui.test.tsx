@@ -131,6 +131,7 @@ describe("Audit Monitor & Single Audit Job Detail", () => {
       "Login Page URL",
       "Target (Domain)",
       "Subdomain",
+      "Audit status",
       "Priority",
       "Selected credential statuses",
       "Process Start Date",
@@ -138,5 +139,10 @@ describe("Audit Monitor & Single Audit Job Detail", () => {
       "Audit records",
     ]);
     expect(within(table).queryByRole("progressbar")).not.toBeInTheDocument();
+    const row = within(table).getAllByRole("row")[1];
+    const cells = within(row).getAllByRole("cell");
+    expect(cells[0]).toHaveTextContent("https://www.cedar.test/sign-in");
+    expect(cells[0]).not.toHaveTextContent("running");
+    expect(cells[3]).toHaveTextContent("running");
   });
 });
