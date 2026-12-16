@@ -25,6 +25,47 @@ Newest entry on top. Format: see `AGENTS.md` §6.
 
 ---
 
+## 2026-12-16 — Audit Monitor bucket preview modal: simpler credential demo
+
+### Changed
+- **Bucket preview modal UI improvements (owner, 2026-12-16):**
+  - `frontend/src/features/audit/audit-tables.tsx` (`BucketPreview`):
+    - Removed the column-picker (`DetailTable` → `ResponsiveTable`); only **Username** and **Password** columns remain.
+    - Removed the "Server-side · Nms" line.
+    - Page size fixed at **10** with the size selector fully removed (`showSizeChanger: false`).
+    - "More details" is a **button in the modal footer row, left of the Close button** (owner, 2026-12-16), via the new `footerExtra` prop on `Detail` (`audit-grid.tsx`).
+    - Pagination stays **left-aligned** (default; owner, 2026-12-16).
+    - Header block now has visual structure: `Login page` and `Records` **tags** with strong text, so the owner/user can tell which value is which.
+
+### Tests
+- Frontend `tsc --noEmit` clean; ESLint clean; `vitest src/features/audit/` 14/14.
+
+### Next
+- Owner: verify the modal visually, then approve merge into `develop` and push.
+
+---
+
+## 2026-12-15 — Audit Monitor bucket preview and records page: subdomain label vs hostname, url scheme mismatch
+
+### Fixed
+- **Audit Monitor record-count modal ("BucketPreview") and the Credential Records page showed no data for a subdomain (owner report, 2026-12-15):**
+  - Root cause 1: Elasticsearch stores the subdomain *label* (``m``, ``www``) while the Engine/console produce the full hostname (``m.facebook.com``) via ``_hostname()``. The ``subdomain`` filter therefore matched nothing.
+  - Root cause 2: the Engine sends ``loginUrl`` with ``https://`` while Elasticsearch stores record URLs with ``http://`` (paths can also differ slightly), so the exact ``url`` filter matched nothing.
+  - `backend/audit_inventory/elastic_metadata.py`: new ``subdomain_variants(value, domain)`` and ``url_variants(value)`` helpers; ``read_metadata`` now matches the ``subdomain`` filter against both the label and the hostname, and the ``url`` filter against both ``http``/``https`` schemes (plus their ``.keyword`` subfields).
+  - `frontend/src/features/audit/audit-tables.tsx`: ``BucketPreview`` no longer sends the ``url`` param, and the "More details" link no longer carries ``url`` — the modal and records page filter by ``domain`` + ``subdomain`` + ``status`` only, mirroring the ``(domain, subdomain)`` fallback used by the Audit records column counts (``attach_login_page_counts``). Owner chose this option (drop the url filter) on 2026-12-15.
+  - Added ``test_subdomain_filter_matches_label_and_hostname`` and ``test_url_filter_matches_both_schemes``.
+
+### Tests
+- `pytest tests/unit/test_engine_audit_tables.py tests/unit/test_audit_console.py` — 16 passed.
+- Frontend `tsc --noEmit` clean; ESLint clean on `audit-tables.tsx`; `vitest src/features/audit/` 14/14.
+- Verified against live ES (before it became unreachable): `facebook.com` + `m.facebook.com` (unchecked) → 2 882 records (was 0); `www.facebook.com` → 6 490. For the three live audits: `paysafecard.com` + `login` → 128 records in ES (Engine `totalCount` 107); `nexusmods.com` + `forums` → 77; `nexusmods.com` + `feedback` → 0 (Engine `totalCount` 0, so the modal is correctly empty).
+- Note: ES host 192.168.223.6 went unreachable (network) while verifying the final scenario; unit tests cover the query shape.
+
+### Next
+- Owner: approve merge into `develop` and push.
+
+---
+
 ## 2026-12-15 — Credential records: exact total count beyond 10 000
 
 ### Fixed

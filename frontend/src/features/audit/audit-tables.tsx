@@ -25,6 +25,7 @@ import { paths } from "@/config/paths";
 import { describeError } from "@/lib/api-error";
 import { formatCount } from "@/utils/format";
 import { AuditGrid, Detail, FilterSelect, Status, TargetLink } from "./audit-grid";
+import { ResponsiveTable } from "@/components/ui/responsive-table";
 import {
   auditTimestamp,
   countryLabel,
@@ -695,6 +696,25 @@ function AuditBuckets({ job, countOnly = false }: { job: Job; countOnly?: boolea
           key={status}
           label={countOnly ? (count ?? 0) : (count ?? 0) + " " + label}
           title={job.subdomain + " \u2014 " + title}
+          footerExtra={
+            // "More details" button in the modal footer, left of Close (owner,
+            // 2026-12-16). No url param: Engine loginUrl uses https:// while ES
+            // stores http://, so an exact url filter lands on an empty page.
+            <Button
+              type="link"
+              size="small"
+              style={{ padding: 0 }}
+              target="_blank"
+              rel="noreferrer"
+              href={href(paths.app.records.path, {
+                target: job.target,
+                subdomain: job.subdomain,
+                status,
+              })}
+            >
+              More details
+            </Button>
+          }
         >
           <BucketPreview job={job} status={status} />
         </Detail>
@@ -705,65 +725,52 @@ function AuditBuckets({ job, countOnly = false }: { job: Job; countOnly?: boolea
 
 function BucketPreview({ job, status }: { job: Job; status: string }) {
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
+  // Filter by domain + subdomain only: Engine sends loginUrl with https:// while
+  // Elasticsearch stores http:// (and paths can differ), so an exact url filter
+  // matches nothing. This mirrors the (domain, subdomain) fallback used by the
+  // Audit records column counts (attach_login_page_counts).
   const params = new URLSearchParams({
     target: job.target,
     status,
     subdomain: job.subdomain,
     page: String(page),
-    page_size: String(size),
+    page_size: "10",
     ordering: "username",
-    ...(job.loginPage ? { url: job.loginPage } : {}),
   });
   const query = useAuditRecords(params, true);
   return (
     <>
-      <Typography.Paragraph>{job.loginPage}</Typography.Paragraph>
-      {query.data && (
-        <Flex justify="space-between" wrap="wrap">
-          <span>{query.data.count} records</span>
-          {query.data.elapsedMs !== undefined && <span>Server-side &middot; {query.data.elapsedMs}ms</span>}
+      <Flex vertical gap={6} style={{ marginBottom: 12 }}>
+        <Flex align="center" gap={6}>
+          <Tag color="blue">Login page</Tag>
+          <Typography.Text strong>{job.loginPage || "—"}</Typography.Text>
         </Flex>
-      )}
+        <Flex align="center" gap={6}>
+          <Tag color="geekblue">Records</Tag>
+          <Typography.Text strong>
+            {formatCount(query.data?.count ?? 0)} {status === "all" ? "total" : status} records
+          </Typography.Text>
+        </Flex>
+      </Flex>
       {query.isError && <Alert type="error" title="Could not load records in this bucket" />}
-      <DetailTable
+      <ResponsiveTable<CredentialRecord>
         rowKey="id"
         size="small"
-        scroll={{ x: 710 }}
         loading={query.isFetching}
         locale={{ emptyText: "No records in this bucket." }}
         dataSource={query.data?.results ?? []}
         pagination={{
           current: page,
-          pageSize: size,
+          pageSize: 10,
           total: query.data?.count ?? 0,
-          showSizeChanger: true,
-          pageSizeOptions: [10, 20, 50, 100, 200],
-          onChange: (next, nextSize) => {
-            setPage(nextSize === size ? next : 1);
-            setSize(nextSize);
-          },
+          onChange: (next) => setPage(next),
+          showSizeChanger: false,
         }}
         columns={[
-          { title: "URL", dataIndex: "url" },
-          { title: "Sensitivity", render: (_, r: CredentialRecord) => <Status value={r.sensitivity} /> },
           { title: "Username", dataIndex: "username" },
           { title: "Password", render: (_, r: CredentialRecord) => <CredentialPassword record={r} /> },
-          { title: "Status", render: (_, r: CredentialRecord) => <Status value={r.status} /> },
         ]}
       />
-      <Link
-        target="_blank"
-        rel="noreferrer"
-        to={href(paths.app.records.path, {
-          target: job.target,
-          subdomain: job.subdomain,
-          url: job.loginPage,
-          status,
-        })}
-      >
-        More details
-      </Link>
     </>
   );
 }

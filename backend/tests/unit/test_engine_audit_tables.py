@@ -190,6 +190,46 @@ def test_credential_records_count_exceeds_max_result_window(monkeypatch, setting
     assert len(page["results"]) == 1
 
 
+def test_subdomain_filter_matches_label_and_hostname(monkeypatch, settings):
+    """The console sends the full hostname (m.facebook.com) while ES stores the
+    label (m); the filter must match either so bucket previews are not empty."""
+    settings.CREDENTIAL_ELASTIC_INDEX = "test-credential-records"
+    captured = {}
+
+    def search(config, method, path, body):
+        captured["body"] = body
+        return {"hits": {"total": {"value": 0}, "hits": []}}
+
+    monkeypatch.setattr("audit_inventory.elastic_metadata.request", search)
+    get_table(CredentialRecords, {"target": "facebook.com", "subdomain": "m.facebook.com", "page_size": 1})
+    clause = captured["body"]["query"]["bool"]["filter"][0]
+    values = {list(q["term"].values())[0] for q in clause["bool"]["should"]}
+    assert "m.facebook.com" in values
+    assert "m" in values
+
+
+def test_url_filter_matches_both_schemes(monkeypatch, settings):
+    """The Engine sends https:// login URLs while ES stores http://; a manual
+    url filter must match either scheme so the records page is not empty."""
+    settings.CREDENTIAL_ELASTIC_INDEX = "test-credential-records"
+    captured = {}
+
+    def search(config, method, path, body):
+        captured["body"] = body
+        return {"hits": {"total": {"value": 0}, "hits": []}}
+
+    monkeypatch.setattr("audit_inventory.elastic_metadata.request", search)
+    get_table(CredentialRecords, {
+        "target": "paysafecard.com",
+        "url": "https://login.paysafecard.com/customer-auth/",
+        "page_size": 1,
+    })
+    clause = captured["body"]["query"]["bool"]["filter"][0]
+    values = {list(q["term"].values())[0] for q in clause["bool"]["should"]}
+    assert "https://login.paysafecard.com/customer-auth/" in values
+    assert "http://login.paysafecard.com/customer-auth/" in values
+
+
 def test_offline_technology_table_with_mock_engine(engine_catalog):
     engine_catalog["technologies"].update({
         1: {"id": 1, "name": "Fixture Portal"},
