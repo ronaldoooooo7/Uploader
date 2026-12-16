@@ -87,14 +87,13 @@ describe("Audit Monitor & Single Audit Job Detail", () => {
     expect(within(table).getByRole("columnheader", { name: /Status/ })).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: /Targets/ })).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: /Subdomains/ })).toBeInTheDocument();
-    expect(within(table).getByRole("columnheader", { name: /Total/ })).toBeInTheDocument();
-    expect(within(table).getByRole("columnheader", { name: /Processed/ })).toBeInTheDocument();
-    expect(within(table).getByRole("columnheader", { name: /Valid/ })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: /Progress/ })).toBeInTheDocument();
+    expect(within(table).queryByRole("columnheader", { name: "Total" })).not.toBeInTheDocument();
+    expect(within(table).queryByRole("columnheader", { name: "Processed" })).not.toBeInTheDocument();
+    expect(within(table).queryByRole("columnheader", { name: "Valid" })).not.toBeInTheDocument();
     expect(within(table).getByText("7")).toBeInTheDocument();
     expect(within(table).getByText("12")).toBeInTheDocument();
-    expect(within(table).getByText("40")).toBeInTheDocument();
-    expect(within(table).getByText("16")).toBeInTheDocument();
-    expect(within(table).getByText("3")).toBeInTheDocument();
+    expect(within(table).getByText("16 / 40 (3 valid)")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "cedar.test" })).not.toBeInTheDocument();
 
     const detailLink = screen.getByRole("link", { name: /View details/ });

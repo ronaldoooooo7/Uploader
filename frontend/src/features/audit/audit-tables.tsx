@@ -799,9 +799,7 @@ function AuditJobsTable() {
             Status: "status",
             Targets: "domainCount",
             Subdomains: "subdomainCount",
-            Total: "totalCount",
-            Processed: "processedCount",
-            Valid: "validCount",
+            Progress: "totalCount",
             Created: "createdAt",
             "Start Date": "startedAt",
             "End Date": "endedAt",
@@ -856,35 +854,23 @@ function AuditJobsTable() {
             render: (j) => formatCount(j.subdomainCount),
           },
           {
-            title: "Total",
-            value: (j) => j.totalCount,
-            width: 100,
-            render: (j) => formatCount(j.totalCount),
-          },
-          {
-            title: "Processed",
-            value: (j) => j.processedCount,
-            width: 110,
-            render: (j) => formatCount(j.processedCount),
-          },
-          {
-            title: "Valid",
-            value: (j) => j.validCount,
-            width: 95,
-            render: (j) => formatCount(j.validCount),
-          },
-          {
             title: "Progress",
             value: (j) => j.totalCount,
-            width: 170,
+            width: 220,
             render: (j) => (
-              <Progress
-                size="small"
-                percent={(100 * j.processedCount) / (j.totalCount || 1)}
-                strokeColor="#be123c"
-                success={{ percent: (100 * j.validCount) / (j.totalCount || 1), strokeColor: "#047857" }}
-                showInfo={false}
-              />
+              <Flex vertical gap={4}>
+                <span>
+                  {formatCount(j.processedCount)} / {formatCount(j.totalCount)} ({formatCount(j.validCount)}{" "}
+                  valid)
+                </span>
+                <Progress
+                  size="small"
+                  percent={(100 * j.processedCount) / (j.totalCount || 1)}
+                  strokeColor="#be123c"
+                  success={{ percent: (100 * j.validCount) / (j.totalCount || 1), strokeColor: "#047857" }}
+                  showInfo={false}
+                />
+              </Flex>
             ),
           },
           {

@@ -90,7 +90,7 @@ export function MonitorRoute() {
 export function AuditJobDetailRoute() {
   const { jobId = "" } = useParams();
   return (
-    <ConsoleView>
+    <ConsoleView showMetadataTag={false}>
       <nav aria-label="Audit job breadcrumb">
         <Link to={paths.app.audits.path}>Audit Monitor</Link> / {jobId}
       </nav>
