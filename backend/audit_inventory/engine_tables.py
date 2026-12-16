@@ -27,11 +27,12 @@ def target_page(params, *, size, page=None):
     return {**payload, "results": [engine_profile.target_data(row) for row in payload["results"]]}
 
 
-def bruteforce_page(params, *, size, page=None):
+def bruteforce_page(params, *, size, page=None, job_id=None):
     query = {"page_size": size}
     for key in (
-        "target", "stage", "from", "until", "dateField", "snapshot",
-        "atStage", "sensitivity", "ordering",
+        "target", "jobId", "domain", "subdomain", "loginUrl", "status", "priority",
+        "stage", "from", "until", "dateField", "snapshot",
+        "atStage", "ordering",
     ):
         if value := params.get(key):
             query[key] = value
@@ -42,5 +43,27 @@ def bruteforce_page(params, *, size, page=None):
         query["search"] = search
     if page:
         query["page"] = page
-    payload = engine_client.request("GET", "bruteforce-page/", params=query)
+    resource = f"bruteforce-page/{job_id}/" if job_id is not None else "bruteforces/"
+    payload = engine_client.request("GET", resource, params=query)
     return {**payload, "results": [engine_profile.audit_data(row) for row in payload["results"]]}
+
+
+def bruteforce_jobs(params, *, size, page=None):
+    query = {"page_size": size}
+    for key in (
+        "status", "createdAtFrom", "createdAtTo", "startedAtFrom", "startedAtTo",
+        "endAtFrom", "endAtTo", "ordering",
+    ):
+        if value := params.get(key):
+            query[key] = value
+    if search := params.get("search") or params.get("q"):
+        query["search"] = search
+    if page:
+        query["page"] = page
+    payload = engine_client.request("GET", "bruteforce-jobs/", params=query)
+    return {**payload, "results": [engine_profile.audit_job_data(row) for row in payload["results"]]}
+
+
+def bruteforce_job_detail(job_id):
+    payload = engine_client.request("GET", f"bruteforce-jobs/{job_id}/")
+    return engine_profile.audit_job_data(payload)

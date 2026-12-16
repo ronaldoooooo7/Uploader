@@ -58,6 +58,7 @@ it("navigates from upload history to the four audit pages as a regular user", as
         };
       case "/audit/records/":
       case "/audit/jobs/":
+      case "/audit/audit-jobs/":
         return { data: { source: "elastic", count: 0, results: [] } };
       case "/audit/targets/":
         return { data: { count: 1, results: [target] } };

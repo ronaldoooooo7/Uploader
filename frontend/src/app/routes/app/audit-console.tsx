@@ -4,10 +4,24 @@ import { Link, useParams } from "react-router-dom";
 
 import { paths } from "@/config/paths";
 import { AuditOverview } from "@/features/audit/audit-overview";
-import { JobList, RecordList, TargetList, TargetProfile } from "@/features/audit/audit-tables";
+import {
+  AuditJobDetail,
+  JobList,
+  RecordList,
+  TargetList,
+  TargetProfile,
+} from "@/features/audit/audit-tables";
 import { useAuditConsole } from "@/features/audit/use-audit-console";
 
-function ConsoleView({ children, subtitle }: { children: ReactNode; subtitle?: string }) {
+function ConsoleView({
+  children,
+  subtitle,
+  showMetadataTag = true,
+}: {
+  children: ReactNode;
+  subtitle?: string;
+  showMetadataTag?: boolean;
+}) {
   const { isPending, isError, refresh } = useAuditConsole();
   useEffect(() => {
     const previous = document.title;
@@ -28,7 +42,7 @@ function ConsoleView({ children, subtitle }: { children: ReactNode; subtitle?: s
   return (
     <section>
       {subtitle && <Typography.Paragraph type="secondary">{subtitle}</Typography.Paragraph>}
-      <Tag style={{ marginBottom: 12 }}>Elastic metadata</Tag>
+      {showMetadataTag && <Tag style={{ marginBottom: 12 }}>Elastic metadata</Tag>}
       {children}
     </section>
   );
@@ -68,8 +82,19 @@ export function RecordsRoute() {
 }
 export function MonitorRoute() {
   return (
-    <ConsoleView subtitle="Keyed by login page URL. Select any counter to drill down or inspect job outcomes.">
+    <ConsoleView showMetadataTag={false}>
       <JobList />
+    </ConsoleView>
+  );
+}
+export function AuditJobDetailRoute() {
+  const { jobId = "" } = useParams();
+  return (
+    <ConsoleView showMetadataTag={false}>
+      <nav aria-label="Audit job breadcrumb">
+        <Link to={paths.app.audits.path}>Audit Monitor</Link> / {jobId}
+      </nav>
+      <AuditJobDetail key={jobId} jobId={jobId} />
     </ConsoleView>
   );
 }

@@ -73,6 +73,7 @@ class AuditQueueSubmitSerializer(serializers.Serializer):
     request=AuditQueueSubmitSerializer,
     responses={
         200: inline_serializer("AuditQueueResponse", fields={
+            "jobId": serializers.UUIDField(required=False),
             "results": serializers.ListField(child=serializers.DictField()),
         }),
         400: VALIDATION,

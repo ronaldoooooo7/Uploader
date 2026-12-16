@@ -38,19 +38,26 @@ export function AppLayout({
   const [menuOpen, setMenuOpen] = useState(false);
   const pathname = location.pathname.replace(/\/+$/, "") || "/";
   const isTargetProfile = pathname.startsWith(paths.app.targets.path + "/");
-  const selected = isTargetProfile ? paths.app.targets.path : pathname;
+  const isAuditDetail = pathname.startsWith(paths.app.audits.path + "/");
+  const selected = isTargetProfile
+    ? paths.app.targets.path
+    : isAuditDetail
+      ? paths.app.audits.path
+      : pathname;
   const pageTitle = isTargetProfile
     ? "Target Profile"
-    : ({
-        [paths.app.uploads.path]: "Upload Files",
-        [paths.app.offlineTechnology.path]: "Offline technology property",
-        [paths.app.users.path]: "Users",
-        [paths.app.audit.path]: "System Overview",
-        [paths.app.targets.path]: "Target List",
-        [paths.app.records.path]: "Credential Records",
-        [paths.app.audits.path]: "Audit Monitor",
-        [paths.app.profile.path]: "Profile",
-      }[selected] ?? "Workspace");
+    : isAuditDetail
+      ? "Audit Job Detail"
+      : ({
+          [paths.app.uploads.path]: "Upload Files",
+          [paths.app.offlineTechnology.path]: "Offline technology property",
+          [paths.app.users.path]: "Users",
+          [paths.app.audit.path]: "System Overview",
+          [paths.app.targets.path]: "Target List",
+          [paths.app.records.path]: "Credential Records",
+          [paths.app.audits.path]: "Audit Monitor",
+          [paths.app.profile.path]: "Profile",
+        }[selected] ?? "Workspace");
   const navLabel = (label: string, badge?: number | string, running = false) =>
     badge === undefined ? (
       label

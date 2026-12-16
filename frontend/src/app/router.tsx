@@ -27,6 +27,7 @@ const createAppRouter = () =>
             [paths.app.targets.path, "TargetsRoute"],
             [paths.app.records.path, "RecordsRoute"],
             [paths.app.audits.path, "MonitorRoute"],
+            [paths.app.audits.path + "/:jobId", "AuditJobDetailRoute"],
             [paths.app.targets.path + "/:domain", "TargetProfileRoute"],
           ] as const
         ).map(([path, route]) => ({
