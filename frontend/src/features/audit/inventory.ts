@@ -62,7 +62,6 @@ export type Job = {
   id: string;
   jobId?: string | null;
   loginPage: string;
-  sensitivity: string;
   target: string;
   subdomain: string;
   stage: string;
@@ -71,7 +70,6 @@ export type Job = {
   createdAt: string | null;
   startedAt: string | null;
   endedAt: string | null;
-  screenshots: { id: string; username: string; capturedAt: string }[];
   total?: number;
   checked?: number;
   unchecked?: number;

@@ -44,14 +44,12 @@ const runRow: Job = {
   target: "cedar.test",
   subdomain: "www.cedar.test",
   loginPage: "https://www.cedar.test/sign-in",
-  sensitivity: "",
   stage: "running",
   priority: 8,
   selectedStatuses: ["uncheck", "failed"],
   createdAt: "2026-12-16T08:00:00Z",
   startedAt: "2026-12-16",
   endedAt: null,
-  screenshots: [],
   total: 40,
   checked: 16,
   valid: 3,
@@ -124,5 +122,21 @@ describe("Audit Monitor & Single Audit Job Detail", () => {
     expect(screen.getByText("https://www.cedar.test/sign-in")).toBeInTheDocument();
     expect(screen.getByText("uncheck")).toBeInTheDocument();
     expect(screen.getByText("failed")).toBeInTheDocument();
+
+    const table = screen.getByRole("table");
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent?.trim() ?? "");
+    expect(headers).toEqual([
+      "Login Page URL",
+      "Target (Domain)",
+      "Subdomain",
+      "Priority",
+      "Selected credential statuses",
+      "Process Start Date",
+      "Process End Date",
+      "Audit records",
+    ]);
+    expect(within(table).queryByRole("progressbar")).not.toBeInTheDocument();
   });
 });

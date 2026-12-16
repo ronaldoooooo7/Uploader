@@ -62,11 +62,11 @@ def audit_data(job, domain=None, subdomain=None):
     return {
         "id": str(job["id"]), "jobId": str(job["jobId"]) if job.get("jobId") else None,
         "target": target_domain, "subdomain": _hostname(raw_subdomain, target_domain),
-        "loginPage": login_url or "", "sensitivity": "", "stage": job["status"],
+        "loginPage": login_url or "", "stage": job["status"],
         "priority": job["priority"], "selectedStatuses": list(job.get("selectedStatuses") or []),
         "total": job["totalCount"], "checked": job["processedCount"],
         "valid": job["validCount"], "createdAt": job.get("createdAt"),
-        "startedAt": job.get("startedAt"), "endedAt": job.get("endedAt"), "screenshots": [],
+        "startedAt": job.get("startedAt"), "endedAt": job.get("endedAt"),
     }
 
 

@@ -582,14 +582,16 @@ function AuditRunsGrid({
         searchPlaceholder={
           domain
             ? "Filter login URL or subdomain\u2026"
-            : "Filter by login URL, target, subdomain, or Job ID\u2026"
+            : jobId
+              ? "Filter by login URL, target, or subdomain\u2026"
+              : "Filter by login URL, target, subdomain, or Job ID\u2026"
         }
         searchText={(job) =>
           [
             job.loginPage,
             job.subdomain,
-            job.jobId ?? "",
-            ...(!domain ? [job.target, job.sensitivity] : []),
+            ...(jobId ? [] : [job.jobId ?? ""]),
+            ...(!domain ? [job.target] : []),
           ].join(" ")
         }
         advanced={false}
@@ -599,16 +601,15 @@ function AuditRunsGrid({
           elapsedMs: page.data?.elapsedMs,
           loading: page.isFetching,
           ordering: {
-            "Job ID": "jobId",
             "Login Page URL": "login_page__url",
-            Sensitivity: "login_page__sensitivity",
-            "Target (Domain)": "login_page__subdomain__target__domain",
+            ...(!domain ? { "Target (Domain)": "login_page__subdomain__target__domain" } : {}),
             Subdomain: "login_page__subdomain__hostname",
             Priority: "priority",
+            "Selected credential statuses": "selectedStatuses",
             "Process Start Date": "started_at",
             "Process End Date": "ended_at",
-            "Audit Records": "total",
-            Screenshots: "screenshot_count",
+            "Audit records": "total",
+            ...(!jobId ? { "Job ID": "jobId" } : {}),
           },
         }}
         rowKey={(j) => j.id}
@@ -658,32 +659,8 @@ function AuditRunsGrid({
                 <span>
                   <Status value={job.stage} />
                 </span>
-                <div title={"Checked " + (job.checked ?? 0) + "/" + (job.total ?? 0)}>
-                  <Progress
-                    size="small"
-                    percent={(100 * (job.checked ?? 0)) / (job.total || 1)}
-                    strokeColor="#be123c"
-                    success={{ percent: (100 * (job.valid ?? 0)) / (job.total || 1), strokeColor: "#047857" }}
-                    showInfo={false}
-                  />
-                </div>
               </Flex>
             ),
-          },
-          ...(!jobId
-            ? [
-                {
-                  title: "Job ID",
-                  value: (j: Job) => j.jobId ?? "",
-                  width: 155,
-                  render: (j: Job) => (j.jobId ? <AuditJobLink jobId={j.jobId} /> : <span>&mdash;</span>),
-                },
-              ]
-            : []),
-          {
-            title: "Sensitivity",
-            value: (j) => j.sensitivity,
-            render: (j) => <Status value={j.sensitivity} />,
           },
           ...(!domain
             ? [
@@ -709,7 +686,7 @@ function AuditRunsGrid({
             ),
           },
           {
-            title: "Statuses",
+            title: "Selected credential statuses",
             value: (j) => (j.selectedStatuses ?? []).join(", "),
             render: (j) =>
               j.selectedStatuses?.length ? (
@@ -735,11 +712,16 @@ function AuditRunsGrid({
             width: 260,
             render: (j) => <AuditBuckets job={j} />,
           },
-          {
-            title: "Screenshots",
-            value: (j) => j.screenshots.length,
-            render: (j) => <Screenshots job={j} />,
-          },
+          ...(!jobId
+            ? [
+                {
+                  title: "Job ID",
+                  value: (j: Job) => j.jobId ?? "",
+                  width: 155,
+                  render: (j: Job) => (j.jobId ? <AuditJobLink jobId={j.jobId} /> : <span>&mdash;</span>),
+                },
+              ]
+            : []),
         ]}
       />
     </Flex>
@@ -1081,11 +1063,6 @@ function BucketPreview({ job, status }: { job: Job; status: string }) {
     </>
   );
 }
-export function Screenshots({ job }: { job?: Job }) {
-  const shots = job?.screenshots ?? [];
-  if (!job || !shots.length) return <span>&mdash;</span>;
-  return <span>{shots.length}</span>;
-}
 
 export function TargetProfile({ domain }: { domain: string }) {
   const query = useAuditTarget(domain);
@@ -1363,13 +1340,11 @@ export function TargetProfile({ domain }: { domain: string }) {
                       target: domain,
                       subdomain: s.subdomain,
                       loginPage: s.loginPage ?? "",
-                      sensitivity: s.sensitivity ?? "",
                       stage: "",
                       priority: 0,
                       createdAt: "",
                       startedAt: null,
                       endedAt: null,
-                      screenshots: [],
                       total: s.recordCount ?? 0,
                     }
                   }

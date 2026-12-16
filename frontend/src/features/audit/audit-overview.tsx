@@ -28,7 +28,7 @@ import { Detail, TargetLink } from "./audit-grid";
 import { auditTimestamp, href, inPeriod, processingTime, stageAt } from "./inventory";
 
 import { StatusDonut, TrendChart } from "./trend-chart";
-import { CredentialPassword, Screenshots } from "./audit-tables";
+import { CredentialPassword } from "./audit-tables";
 
 import { useAuditConsole } from "./use-audit-console";
 const day = 86400000;
@@ -82,10 +82,7 @@ export function AuditOverview() {
       (!target || t.domain.includes(target.toLowerCase())) &&
       (!sensitivity || t.subdomains.some((s) => (s.sensitivity || "Not detected") === sensitivity)),
   );
-  const jobs = audits.filter(
-    (j) =>
-      (!target || j.target.includes(target.toLowerCase())) && (!sensitivity || j.sensitivity === sensitivity),
-  );
+  const jobs = audits.filter((j) => !target || j.target.includes(target.toLowerCase()));
   const loginPages = scopedTargets.flatMap((t) =>
     t.subdomains
       .filter((s) => !!s.loginPage && (!sensitivity || s.sensitivity === sensitivity))
@@ -179,7 +176,6 @@ export function AuditOverview() {
     return (change > 0 ? "+" : "") + change + "% vs previous period";
   }
   const checked = totals("valid") + totals("invalid");
-  const screenshotCount = jobs.filter((job) => job.screenshots.length).length;
   const percent = (n: number, base: number) => ((100 * n) / (base || 1)).toFixed(1) + "%";
   const opened = scopedTargets.map((t) => t.discoveredAt);
   const newTargets = opened.filter((date) => inPeriod(date, range.from, range.until)).length;
@@ -364,11 +360,7 @@ export function AuditOverview() {
             delta: periodChange(
               loginPages.map((p) => scopedTargets.find((t) => t.domain === p.domain)!.discoveredAt),
             ),
-            sub:
-              formatCount(screenshotCount) +
-              " with screenshots (" +
-              percent(screenshotCount, loginPages.length) +
-              ")",
+            sub: formatCount(jobs.length) + " audit runs",
           },
           {
             label: "New This Period (" + days + "d)",
@@ -639,10 +631,6 @@ export function AuditOverview() {
                 row.username ? <CopyValue label="Username" value={row.username} /> : "\u2014",
             },
             { title: "Password", render: (_, r) => <CredentialPassword record={r} /> },
-            {
-              title: "Screenshots",
-              render: (_, r) => <Screenshots job={jobs.find((j) => j.loginPage === r.url)} />,
-            },
             {
               title: "Validated At",
               render: (_, r) => auditTimestamp(r.validatedAt ?? r.discoveredAt),

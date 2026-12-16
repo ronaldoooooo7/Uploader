@@ -430,3 +430,5 @@ def test_audit_jobs_list_and_detail_proxy_engine(monkeypatch):
     assert "priority" not in detail_resp.data["job"]
     assert detail_resp.data["results"][0]["jobId"] == job_id
     assert detail_resp.data["results"][0]["selectedStatuses"] == ["uncheck", "failed"]
+    assert "sensitivity" not in detail_resp.data["results"][0]
+    assert "screenshots" not in detail_resp.data["results"][0]

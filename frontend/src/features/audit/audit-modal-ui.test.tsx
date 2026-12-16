@@ -54,7 +54,6 @@ const audit: Job = {
   target: "example.com",
   subdomain: "www.example.com",
   loginPage: "https://www.example.com/login",
-  sensitivity: "Medium",
   stage: "done",
   priority: 7,
   total: 10,
@@ -63,7 +62,6 @@ const audit: Job = {
   createdAt: "2026-12-01T00:00:00Z",
   startedAt: "2026-12-01T00:00:00Z",
   endedAt: null,
-  screenshots: [],
 };
 
 beforeEach(() => {

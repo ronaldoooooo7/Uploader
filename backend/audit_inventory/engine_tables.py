@@ -32,7 +32,7 @@ def bruteforce_page(params, *, size, page=None, job_id=None):
     for key in (
         "target", "jobId", "domain", "subdomain", "loginUrl", "status", "priority",
         "stage", "from", "until", "dateField", "snapshot",
-        "atStage", "sensitivity", "ordering",
+        "atStage", "ordering",
     ):
         if value := params.get(key):
             query[key] = value
